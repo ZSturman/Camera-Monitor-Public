@@ -17,7 +17,8 @@ The screenshots show test patterns and made-up recordings.
 
 - **Mac:** download `CameraMonitor-<version>-mac.zip` from
   [Releases](https://github.com/ZSturman/Camera-Monitor-Public/releases/latest), unzip it, and move **Camera Monitor** to
-  Applications. It is signed and notarized by Apple. Or use Homebrew: `brew install --cask zsturman/tap/camera-monitor`
+  Applications. It is signed and notarized by Apple. Or use Homebrew:
+  `brew trust --tap zsturman/tap && brew install --cask zsturman/tap/camera-monitor`
 - **iPhone and iPad:** see the [project page](https://zacharysturman.com/projects/camera-monitor) for App Store
   availability. You can also build it yourself (below).
 
