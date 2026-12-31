@@ -98,6 +98,27 @@ final class AppModel {
         reloadWidgets()
     }
 
+    /// How often server cameras are asked for their status while the app is in use.
+    /// `-CameraMonitorStatusInterval <seconds>` shortens it for UI tests.
+    static var statusInterval: Duration {
+        let seconds = UserDefaults.standard.integer(forKey: "CameraMonitorStatusInterval")
+        return .seconds(seconds > 0 ? seconds : 60)
+    }
+
+    /// While the app is on screen, a camera that goes black, is blocked or
+    /// disconnects must not keep its old "Online" until someone refreshes.
+    /// Runs until cancelled; the first check is immediate on return.
+    func keepStatusCurrent() async {
+        while !Task.isCancelled {
+            if started {
+                let before = library.allCameras.map(\.status?.state)
+                await library.refreshServerStatus()
+                if library.allCameras.map(\.status?.state) != before { reloadWidgets() }
+            }
+            try? await Task.sleep(for: Self.statusInterval)
+        }
+    }
+
     func reloadWidgets() {
         #if canImport(WidgetKit)
         guard !isIsolated else { return }

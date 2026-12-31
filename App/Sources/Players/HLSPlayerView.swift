@@ -26,11 +26,14 @@ final class HLSPlayback {
         stop()
         state = .loading
         var options: [String: Any] = [:]
-        if !session.cookies.isEmpty, let host = session.url.host {
-            // AVPlayer can't add headers; cookies scoped to the session's
-            // own host carry auth for servers that accept them.
+        if !session.cookies.isEmpty {
+            // AVPlayer can't add headers; host-only cookies (created from the
+            // session's own URL) carry auth for servers that accept them. An
+            // explicit domain attribute was ignored by AVPlayer on iOS.
             options[AVURLAssetHTTPCookiesKey] = session.cookies.compactMap { cookie in
-                HTTPCookie(properties: [.name: cookie.name, .value: cookie.value, .domain: host, .path: "/", .secure: session.url.scheme == "https" ? "TRUE" : "FALSE"])
+                var properties: [HTTPCookiePropertyKey: Any] = [.name: cookie.name, .value: cookie.value, .originURL: session.url, .path: "/"]
+                if session.url.scheme == "https" { properties[.secure] = "TRUE" }
+                return HTTPCookie(properties: properties)
             }
         }
         let asset = AVURLAsset(url: session.url, options: options)
@@ -53,6 +56,13 @@ final class HLSPlayback {
         player.replaceCurrentItem(with: item)
         player.automaticallyWaitsToMinimizeStalling = true
         player.play()
+        // A stream that never starts reports no error; treat it as stalled so it is retried.
+        let since = Date()
+        stallTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(25))
+            guard !Task.isCancelled, let self, self.state == .loading else { return }
+            self.state = .stalled(since: since)
+        }
     }
 
     /// The frame on screen now, as a small JPEG.

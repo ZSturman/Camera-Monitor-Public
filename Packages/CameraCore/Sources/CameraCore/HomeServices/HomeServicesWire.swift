@@ -86,6 +86,13 @@ enum HomeServicesWire {
         var observed_at: Date?
         var last_video_at: Date?
         var recording: Bool?
+        /// Contract 1.8: whether the picture itself is usable.
+        var image: Image?
+    }
+
+    struct Image: Decodable {
+        var state: String
+        var message: String?
     }
 
     /// A media or live session: an opaque, expiring URL that needs no token.

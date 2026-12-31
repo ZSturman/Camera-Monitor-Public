@@ -201,8 +201,8 @@ public struct HomeServicesProvider: CameraProvider {
         if deletion.isSupported { capabilities.protection = .supported }
         let status = camera.status.map { wire in
             CameraStatus(
-                state: CameraState(wire: wire.state),
-                detail: wire.detail ?? wire.reason.map(Self.describe(reason:)),
+                state: CameraState(wire: wire.state, image: wire.image?.state),
+                detail: wire.detail ?? wire.reason.map(Self.describe(reason:)) ?? wire.image.flatMap(Self.note(image:)),
                 observedAt: wire.observed_at ?? Date(),
                 armed: arming.isSupported ? camera.armed : nil,
                 recording: wire.recording
@@ -226,6 +226,11 @@ public struct HomeServicesProvider: CameraProvider {
             capabilities: capabilities,
             status: nil
         )
+    }
+
+    /// A recording camera whose picture is dark or was not checked.
+    static func note(image: HomeServicesWire.Image) -> String? {
+        image.state == "ok" ? nil : image.message
     }
 
     static func reason(_ capability: HomeServicesWire.Capability, feature: String) -> String {
@@ -312,12 +317,18 @@ public struct HomeServicesProvider: CameraProvider {
 }
 
 extension CameraState {
-    init(wire: String) {
+    init(wire: String, image: String? = nil) {
         switch wire {
         case "online", "recording", "idle", "streaming": self = .online
         case "offline": self = .offline
         case "camera_disconnected", "disconnected": self = .disconnectedHardware
         case "stale": self = .staleStream
+        case "image_unavailable":
+            switch image {
+            case "blank": self = .blackImage
+            case "covered": self = .obstructed
+            default: self = .imageUnavailable
+            }
         case "recorder_unavailable": self = .recorderUnavailable
         case "storage_unavailable", "volume_unavailable": self = .storageUnavailable
         default: self = .unknown

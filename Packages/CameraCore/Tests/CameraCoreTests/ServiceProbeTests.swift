@@ -2,7 +2,7 @@ import XCTest
 @testable import CameraCore
 
 final class ServiceProbeTests: XCTestCase {
-    /// Read-only probe of a real host, e.g. CAMERA_MONITOR_PROBE_HOST=pi.example.local.
+    /// Read-only probe of a real host, e.g. CAMERA_MONITOR_PROBE_HOST=server.local.
     func testProbeHost() async throws {
         guard let host = ProcessInfo.processInfo.environment["CAMERA_MONITOR_PROBE_HOST"] else {
             throw XCTSkip("Set CAMERA_MONITOR_PROBE_HOST to probe a real host.")

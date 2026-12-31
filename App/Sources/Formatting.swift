@@ -9,7 +9,7 @@ extension CameraState {
         switch self {
         case .online: .green
         case .unknown: .secondary
-        case .staleStream, .recorderUnavailable, .storageUnavailable: .orange
+        case .staleStream, .recorderUnavailable, .storageUnavailable, .blackImage, .obstructed, .imageUnavailable: .orange
         case .offline, .authenticationFailed, .disconnectedHardware: .red
         }
     }
@@ -24,6 +24,9 @@ extension CameraState {
         case .staleStream: "clock.badge.exclamationmark"
         case .recorderUnavailable: "record.circle"
         case .storageUnavailable: "externaldrive.badge.exclamationmark"
+        case .blackImage: "video.slash.fill"
+        case .obstructed: "hand.raised.fill"
+        case .imageUnavailable: "eye.slash"
         }
     }
 }
@@ -59,8 +62,8 @@ extension ConnectionKind {
     /// cameras, so "Cameras on this device" is Mac and iPad only.
     static var offered: [ConnectionKind] {
         #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .phone { return allCases.filter { $0 != .localDevice } }
+        if UIDevice.current.userInterfaceIdiom == .phone { return allCases.filter { $0 != .localDevice && $0 != .workspaceCamera } }
         #endif
-        return allCases
+        return allCases.filter { $0 != .workspaceCamera } // a retired server; saved connections keep working
     }
 }

@@ -157,7 +157,20 @@ public enum CameraState: String, Codable, Hashable, Sendable {
     case staleStream
     case recorderUnavailable
     case storageUnavailable
+    /// The stream works but its picture is completely black: a closed
+    /// privacy shutter, a covered lens or a failed sensor.
+    case blackImage
+    /// Light reaches the camera, but something right in front of it hides the view.
+    case obstructed
+    /// The stream works but shows nothing usable for another reason, such as a frozen picture.
+    case imageUnavailable
     case unknown
+
+    /// A state written by a newer version of the app reads as unknown
+    /// instead of making the whole camera list unreadable.
+    public init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
 
     public var displayName: String {
         switch self {
@@ -168,6 +181,9 @@ public enum CameraState: String, Codable, Hashable, Sendable {
         case .staleStream: "Stream stale"
         case .recorderUnavailable: "Recorder unavailable"
         case .storageUnavailable: "Storage unavailable"
+        case .blackImage: "Black picture"
+        case .obstructed: "View blocked"
+        case .imageUnavailable: "No usable picture"
         case .unknown: "Unknown"
         }
     }
@@ -187,6 +203,16 @@ public struct CameraStatus: Codable, Hashable, Sendable {
         self.observedAt = observedAt
         self.armed = armed
         self.recording = recording
+    }
+
+    /// How long "Online" can be shown without a new observation.
+    public static let onlineFor: TimeInterval = 30 * 60
+
+    /// The status to show at `now`: a camera that was online a while ago is
+    /// not known to be online. Problems stay visible until they are rechecked.
+    public func current(at now: Date = Date()) -> CameraStatus {
+        guard state == .online, now.timeIntervalSince(observedAt) > Self.onlineFor else { return self }
+        return CameraStatus(state: .unknown, detail: "Was online when last checked. Refresh to check again.", observedAt: observedAt, armed: armed)
     }
 }
 

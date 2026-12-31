@@ -4,7 +4,7 @@ import XCTest
 /// Against response bodies recorded from the real Home Services gateway
 /// (see Fixtures/HomeServices/v1/README.md).
 final class HomeServicesProviderTests: XCTestCase {
-    let host = "host.example.net"
+    let host = "home.example.ts.net"
     let token = ConnectionCredential(password: "hst_tok_0000000000000002.fixture-secret-0002")
 
     override func setUp() { StubURLProtocol.reset() }
@@ -89,6 +89,38 @@ final class HomeServicesProviderTests: XCTestCase {
         XCTAssertTrue(caps.protection.isSupported)
         XCTAssertNil(session.credential)
         XCTAssertFalse(session.url.absoluteString.contains("fixture-secret-0002"), "token never in a media URL")
+    }
+
+    func testUnusablePictureIsNotOnline() async throws {
+        let ready = try String(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "cameras-engine-ready", withExtension: "json", subdirectory: "Fixtures/HomeServices/v1")), encoding: .utf8)
+        func state(_ status: String) async throws -> CameraStatus {
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(ready.utf8)) as? [String: Any])
+            var cameras = try XCTUnwrap(object["cameras"] as? [[String: Any]])
+            cameras[0]["status"] = try JSONSerialization.jsonObject(with: Data(status.utf8))
+            object["cameras"] = cameras
+            var routes = Self.standardRoutes
+            routes["GET /api/v1/cameras"] = .response(status: 200, headers: ["Content-Type": "application/json"], chunks: [try JSONSerialization.data(withJSONObject: object)])
+            route(routes)
+            let listed = try await provider().cameras()
+            return try XCTUnwrap(listed[0].status)
+        }
+        let black = try await state(#"{"state":"image_unavailable","recording":true,"reason":"The picture is completely black.","image":{"state":"blank","message":"The picture is completely black."}}"#)
+        XCTAssertEqual(black.state, .blackImage)
+        for (image, expected) in [("covered", CameraState.obstructed), ("frozen", .imageUnavailable), ("dark_too_long", .imageUnavailable), ("future_problem", .imageUnavailable)] {
+            let status = try await state("{\"state\":\"image_unavailable\",\"recording\":true,\"reason\":\"r\",\"image\":{\"state\":\"\(image)\",\"message\":\"m\"}}")
+            XCTAssertEqual(status.state, expected, image)
+        }
+        let older = try await state(#"{"state":"image_unavailable","recording":true,"reason":"r"}"#)
+        XCTAssertEqual(older.state, .imageUnavailable)
+        XCTAssertEqual(black.detail, "The picture is completely black.")
+        XCTAssertEqual(black.recording, true)
+        let dark = try await state(#"{"state":"recording","recording":true,"reason":null,"image":{"state":"dark","message":"The room is too dark to see anything."}}"#)
+        XCTAssertEqual(dark.state, .online)
+        XCTAssertEqual(dark.detail, "The room is too dark to see anything.")
+        for (wire, expected) in [("stale", CameraState.staleStream), ("offline", .offline), ("recorder_unavailable", .recorderUnavailable), ("storage_unavailable", .storageUnavailable), ("not_managed", .unknown), ("future_state", .unknown)] {
+            let status = try await state("{\"state\":\"\(wire)\",\"recording\":false}")
+            XCTAssertEqual(status.state, expected, wire)
+        }
     }
 
     func testCameraRecordingsDeletionRules() async throws {

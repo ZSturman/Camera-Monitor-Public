@@ -86,7 +86,11 @@ struct LivePlayerContainer: View {
             }
             #endif
         }
-        .onDisappear { retryTask?.cancel() }
+        .onDisappear {
+            retryTask?.cancel()
+            guard fixedSession == nil else { return }
+            Task { await model.library.liveViewClosed(camera.id) }
+        }
     }
 
     private struct TaskKey: Hashable {
@@ -121,7 +125,7 @@ struct LivePlayerContainer: View {
                 switch state {
                 case .playing: playing()
                 case .stale: report(.staleStream); scheduleRetry()
-                case .ended: scheduleRetry()
+                case .ended: report(.staleStream, detail: "The camera ended the stream."); scheduleRetry()
                 case let .failed(message): report(.unknown, detail: message); scheduleRetry()
                 case .opening: break
                 }
@@ -148,7 +152,8 @@ struct LivePlayerContainer: View {
         retryCount = 0
         retryingAt = nil
         retryTask?.cancel()
-        report(.online)
+        guard fixedSession == nil else { return }
+        Task { await model.library.liveViewPlays(camera.id) }
     }
 
     /// Live view only: recordings don't reconnect by themselves.
@@ -172,10 +177,9 @@ struct LivePlayerContainer: View {
         attempt += 1
     }
 
-    /// Direct streams have no server status; the player is the observer.
     private func report(_ state: CameraState, detail: String? = nil) {
-        guard fixedSession == nil, model.library.profile(camera.id.connectionID)?.kind.playerReportsStatus == true else { return }
-        model.library.updateStatus(CameraStatus(state: state, detail: detail, observedAt: Date()), for: camera.id)
+        guard fixedSession == nil else { return }
+        Task { await model.library.liveViewFailed(camera.id, state: state, detail: detail) }
     }
 
     private func load() async {
@@ -195,9 +199,7 @@ struct LivePlayerContainer: View {
         } catch {
             self.error = describe(error)
             let providerError = error as? ProviderError
-            if let providerError, providerError.cameraState != .unknown {
-                report(providerError.cameraState, detail: describe(error))
-            }
+            report(providerError?.cameraState ?? .unknown, detail: describe(error))
             if providerError?.isTransient ?? true { scheduleRetry() }
         }
     }

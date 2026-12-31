@@ -14,8 +14,10 @@ Endpoints (default http://127.0.0.1:8796):
   /frigate-auth/api/...    same, requiring POST api/login (fixture / fixture-pass)
   /go2rtc/api/...          fake go2rtc; its RTSP streams are rtsp.sh's paths
   /workspace/api/...       fake Workspace Sync camera dashboard (X-Workspace-Token: fixture-token)
+  /homeservices/api/v1/... fake Home Services list: one camera per state (any token)
   /onvif/device_service    fake ONVIF device (WS-Security fixture / fixture-pass)
   POST /_fixture/reset     restore the disposable recordings
+  POST /_fixture/healthy?image=blank   the Healthy camera's picture becomes black (ok: back)
   POST /_fixture/outage?seconds=N   streams fail and new requests get 503 for N s
 
 These fakes follow each product's documented API; they don't certify any
@@ -86,6 +88,7 @@ class DisposableState:
         self.lock = threading.Lock()
         self.armed = False
         self.outage_until = 0.0
+        self.healthy = ("recording", "ok")
         self.frigate_events = []
         labels = ["person", "car", "dog", "person", "package"]
         for i in range(12):
@@ -202,6 +205,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_fixture/reset" and method == "POST":
             STATE = DisposableState()
             return self.send_bytes(204, b"", "text/plain")
+        if path == "/_fixture/healthy" and method == "POST":
+            image = self.query().get("image", "ok")
+            STATE.healthy = ("recording" if image == "ok" else "image_unavailable", image)
+            return self.send_bytes(200, b"{}", "application/json")
         if path == "/_fixture/outage" and method == "POST":
             STATE.outage_until = time.time() + float(self.query().get("seconds", "10"))
             return self.send_bytes(204, b"", "text/plain")
@@ -215,6 +222,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.workspace(method, path[len("/workspace"):])
         if path.startswith("/onvif/"):
             return self.onvif(path)
+        if path.startswith("/homeservices/api/v1/") and method == "GET":
+            return self.home_services(path.rsplit("/", 1)[-1])
+        if path.startswith("/homeservices/api/v1/") and path.endswith("/live-sessions") and method == "POST":
+            if self.outage():
+                return
+            expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 600))
+            session = {"expires_at": expires, "expiry": "sliding", "protocol": "hls", "url": "/hls/index.m3u8"}
+            return self.send_bytes(201, json.dumps(session).encode(), "application/json")
         if method != "GET":
             return self.send_bytes(404, b"", "text/plain")
         if path == "/snapshot.jpg":
@@ -240,6 +255,26 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/mjpeg-flaky":
             return self.mjpeg(flaky=True)
         self.send_bytes(404, b"not found", "text/plain")
+
+    def home_services(self, name):
+        """The app's own contract fixtures, with one camera per state it must tell apart."""
+        if self.outage():
+            return
+        fixtures = Path(__file__).resolve().parents[2] / "Packages/CameraCore/Tests/CameraCoreTests/Fixtures/HomeServices/v1"
+        if name != "cameras":
+            file = fixtures / f"{name}.json"
+            return self.send_bytes(200, file.read_bytes(), "application/json") if file.exists() else self.send_bytes(404, b"{}", "application/json")
+        ready = json.loads((fixtures / "cameras-engine-ready.json").read_text())["cameras"][0]
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        cameras = []
+        for camera, state, image in (("Healthy", *STATE.healthy), ("Night", "recording", "dark"), ("Black", "image_unavailable", "blank"),
+                                     ("Blocked", "image_unavailable", "covered"), ("Frozen", "image_unavailable", "frozen"),
+                                     ("Unplugged", "offline", None), ("Mystery", "not_yet_invented", None)):
+            status = {"state": state, "observed_at": now, "recording": image is not None, "reason": f"Fixture: {camera}" if camera != "Healthy" else None}
+            if image:
+                status["image"] = {"state": image, "message": f"Fixture: {camera}"}
+            cameras.append({**ready, "id": camera.lower(), "name": f"{camera} camera", "status": status})
+        return self.send_bytes(200, json.dumps({"cameras": cameras}).encode(), "application/json")
 
     def static(self, base, name):
         target = (base / name).resolve()

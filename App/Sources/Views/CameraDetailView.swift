@@ -144,8 +144,13 @@ struct CameraDetailView: View {
 }
 
 struct StatusSummary: View {
-    let status: CameraStatus?
-    let isDirectStream: Bool
+    private let status: CameraStatus?
+    private let isDirectStream: Bool
+
+    init(status: CameraStatus?, isDirectStream: Bool) {
+        self.status = status?.current()
+        self.isDirectStream = isDirectStream
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {

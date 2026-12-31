@@ -1,44 +1,78 @@
 # Camera Monitor
 
-A standalone native camera client with protocol adapters, bounded streaming and local fixture tests.
+A free iPhone, iPad and Mac app for watching your own cameras. It connects directly to the cameras and servers you add.
+There is no account, no analytics and no cloud service in between.
 
-**Status:** Beta. Real cameras, background behavior and permissions require device acceptance. Configure your own signing team. No private camera addresses, recordings or live credentials are supplied.
+![A test stream on a Mac](docs/images/mac-hls-live.png)
 
-[Project portfolio](https://zacharysturman.com/projects/camera-monitor)
+<p>
+  <img src="docs/images/iphone-rtsp-h264.png" width="200" alt="RTSP test stream on iPhone">
+  <img src="docs/images/iphone-frigate-range-selected.png" width="200" alt="Selecting recordings by time">
+  <img src="docs/images/iphone-outage.png" width="200" alt="A stream that stopped is marked as stale">
+</p>
 
-## Quick start
+The screenshots show test patterns and made-up recordings.
+
+## Download
+
+- **Mac:** download `CameraMonitor-<version>-mac.zip` from
+  [Releases](https://github.com/ZSturman/Camera-Monitor-Public/releases/latest), unzip it, and move **Camera Monitor** to
+  Applications. It is signed and notarized by Apple. Or use Homebrew: `brew install --cask zsturman/tap/camera-monitor`
+- **iPhone and iPad:** see the [project page](https://zacharysturman.com/projects/camera-monitor) for App Store
+  availability. You can also build it yourself (below).
+
+**Requires** macOS 14, iOS 17 or iPadOS 17, or later.
+
+## Start in a minute
+
+No camera at hand? Choose **Add by Address…**, select **HLS stream**, and paste Apple's public test stream:
+`https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8`
+
+For your own camera use **Find Cameras**, or enter the address from its manual (often `rtsp://<address>:554/…`), then
+**Test Connection** and **Save**.
+
+## What it connects to
+
+| Connection | Live view | Also |
+| --- | --- | --- |
+| RTSP address | Built-in player (H.264 and H.265, RTSPS) | |
+| HLS address | Yes | |
+| MJPEG address | Yes, and says when the picture stops | |
+| ONVIF camera | Yes | Snapshots, device information |
+| go2rtc server | Every stream | Snapshots |
+| Frigate NVR | Yes | Events, clips, export, deletion |
+| [Home Services](https://github.com/ZSturman/Home-Services-Public) (optional server) | Yes | Recordings, export, deletion, arming, picture checks |
+| Cameras attached to a Mac, or to an iPad with USB-C | Yes | Preview only |
+
+**Watching is not recording.** Recordings, motion detection and alerts come from a camera, NVR or server that is always
+on. The app shows only what each connection can really do, and "Online" only while it can confirm it.
+
+Widgets show the last known status of your cameras. Alerts use [ntfy](https://ntfy.sh), if your server sends them.
+
+## Help
+
+- [Setup and troubleshooting](docs/HELP.md)
+- [Known limits](docs/HELP.md#known-limits)
+- [Privacy policy](https://zacharysturman.com/camera-monitor/privacy)
+- [Release notes](CHANGELOG.md)
+- Found a problem? [Open an issue](https://github.com/ZSturman/Camera-Monitor-Public/issues). Leave out addresses,
+  passwords and pictures from your cameras.
+
+## Build from source
+
+Needs Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 xcodegen generate
-open CameraMonitor.xcodeproj
+open CameraMonitor.xcodeproj     # choose your own team under Signing & Capabilities
+cd Packages/CameraCore && swift test
 ```
 
-## Usage
+Tests against servers are skipped unless the local fixtures run: `python3 Scripts/fixtures/serve.py`,
+`Scripts/fixtures/rtsp.sh`, then set `CAMERA_MONITOR_FIXTURE_BASE=http://127.0.0.1:8796`. See
+[providers](docs/PROVIDERS.md) and [the RTSP player](docs/RTSP_GATE.md) for how it works.
 
-Open the CameraMonitor scheme in Xcode, choose your destination, configure your signing team and run.
+## License
 
-## How it works
-
-SwiftUI clients use independent provider adapters for camera protocols and recording servers. Optional Home Services support does not impose a backend dependency. Fixture scripts generate local test patterns.
-
-## Testing
-
-```sh
-swift test --package-path Packages/CameraCore
-```
-
-See [validation and next steps](docs/NEXT_STEPS.md) for the checks performed on this snapshot. Automated fixture tests do not establish physical-device compatibility.
-
-## Configuration and privacy
-
-This is a curated source snapshot, published November 12, 2026. Configure your own endpoints, credentials and signing identities. Private development history, local environment files, personal recordings, runtime databases, signing materials and deployment automation are excluded. Deployment and device installation are explicit operator actions.
-
-## Further reading
-
-- [Providers](docs/PROVIDERS.md)
-- [Rtsp Gate](docs/RTSP_GATE.md)
-- [Home Services Contract](docs/HOME_SERVICES_CONTRACT.md)
-
-## License and attribution
-
-Existing licenses and third-party notices apply to the files they cover. Publication of this snapshot does not grant a new license to original material; no additional license is granted where none is supplied.
+[MIT](LICENSE). The app contains no third-party code. It is not affiliated with Frigate, go2rtc, ntfy, ONVIF or any
+camera maker.

@@ -14,5 +14,12 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- First entry keeps the app's default Keychain group; the second lets Home Page
+	     recognize this app for one-step Connected Apps consent. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<string>$(AppIdentifierPrefix)com.zacharysturman.connected-apps</string>
+	</array>
 </dict>
 </plist>

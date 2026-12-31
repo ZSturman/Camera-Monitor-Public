@@ -40,7 +40,15 @@ final class PlaybackUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-CameraMonitorIsolatedStore", "YES", "-CameraMonitorFixtureConnections", connections, "-CameraMonitorDiagnostics", "YES"] + extra
         if let index { app.launchArguments += ["-CameraMonitorOpenCamera", "\(index)"] }
+        #if os(macOS)
+        // Otherwise macOS restores the previous run's windows, or their absence.
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         app.launch()
+        app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+        #else
+        app.launch()
+        #endif
         allowLocalNetworkIfAsked()
         return app
     }
@@ -62,12 +70,24 @@ final class PlaybackUITests: XCTestCase {
     func waitUntil(_ element: XCUIElement, value: String, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
         let predicate = NSPredicate(format: "value == %@", value)
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
+        var result = XCTWaiter().wait(for: [expectation], timeout: timeout)
+        #if os(macOS)
+        // macOS does not expose the value of a player's group. Direct streams
+        // show "Online" only once their player really plays.
+        if result != .completed, value == "playing", element.exists {
+            let online = XCUIApplication().staticTexts.matching(NSPredicate(format: "value == 'Online' OR label == 'Online'")).firstMatch
+            if online.exists { result = .completed }
+        }
+        #endif
         if result != .completed {
             let app = XCUIApplication()
             screenshot(app, "Failure: waiting for \(value)")
             let texts = XCTAttachment(string: app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "\n"))
             texts.name = "Visible text"
+            let window = XCTAttachment(string: app.debugDescription)
+            window.name = "Window contents"
+            window.lifetime = .keepAlways
+            add(window)
             texts.lifetime = .keepAlways
             add(texts)
         }
@@ -108,6 +128,93 @@ final class PlaybackUITests: XCTestCase {
         screenshot(app, "Workspace dashboard")
     }
 
+    /// Each problem has its own name in the list, and an unreachable server
+    /// leaves no camera shown as online.
+    func testCameraStatesAreToldApart() throws {
+        try requireFixtures()
+        post("/_fixture/outage?seconds=0")
+        let app = launch("States|homeServices|\(fixtureBase)/homeservices|token", open: nil)
+        let expected = ["Healthy": "Online", "Night": "Online", "Black": "Black picture", "Blocked": "View blocked",
+                        "Frozen": "No usable picture", "Unplugged": "Offline", "Mystery": "Unknown"]
+        let scroll = app.scrollViews.firstMatch
+        /// The grid loads tiles as they scroll into view, in name order.
+        func label(_ camera: String) -> String {
+            let tile = app.buttons["tile.\(camera) camera"].firstMatch
+            for _ in 0..<12 where !tile.exists {
+                #if os(iOS)
+                scroll.swipeUp(velocity: .slow)
+                #else
+                scroll.scroll(byDeltaX: 0, deltaY: -300)
+                #endif
+            }
+            return tile.exists ? tile.label : "not listed"
+        }
+        XCTAssertTrue(app.buttons["tile.Black camera"].firstMatch.waitForExistence(timeout: 20))
+        for (camera, state) in expected.sorted(by: { $0.key < $1.key }) {
+            let shown = label(camera)
+            XCTAssertTrue(shown.contains(", \(state)"), "\(camera) should show \(state): \(shown)")
+            if camera == "Blocked" { screenshot(app, "Camera states") }
+        }
+
+        // Relaunched against a failing server: nothing may be shown as online.
+        post("/_fixture/outage?seconds=60")
+        let failing = launch("States|homeServices|\(fixtureBase)/homeservices|token", open: nil)
+        XCTAssertFalse(failing.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ', Online'")).firstMatch.waitForExistence(timeout: 10))
+        screenshot(failing, "Server failing")
+        post("/_fixture/outage?seconds=0")
+    }
+
+    /// A picture that goes black while the app is open must show without a refresh.
+    func testCameraGoingBlackIsNoticedWhileTheAppIsOpen() throws {
+        try requireFixtures()
+        post("/_fixture/outage?seconds=0")
+        post("/_fixture/healthy?image=ok")
+        defer { post("/_fixture/healthy?image=ok") }
+        let app = launch("States|homeServices|\(fixtureBase)/homeservices|token", open: nil, extra: ["-CameraMonitorStatusInterval", "3"])
+        func shows(_ state: String) -> Bool {
+            app.buttons.matching(NSPredicate(format: "identifier == 'tile.Healthy camera' AND label CONTAINS %@", ", " + state)).firstMatch.waitForExistence(timeout: 20)
+        }
+        for _ in 0..<6 where !app.buttons["tile.Healthy camera"].exists {
+            #if os(iOS)
+            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+            #endif
+        }
+        XCTAssertTrue(shows("Online"))
+        post("/_fixture/healthy?image=blank")
+        XCTAssertTrue(shows("Black picture"))
+        post("/_fixture/healthy?image=ok")
+        XCTAssertTrue(shows("Online"))
+        post("/_fixture/outage?seconds=12")
+        XCTAssertTrue(shows("Offline") || shows("Unknown"), "a server that stops answering is not online")
+        XCTAssertTrue(shows("Online"), "and it returns by itself")
+    }
+
+    /// Live view of a server camera fails: "Online" must leave at once, not at
+    /// the next status check a minute later.
+    func testServerCameraIsNotOnlineUnderAFailedLiveView() throws {
+        try requireFixtures()
+        post("/_fixture/outage?seconds=0")
+        post("/_fixture/healthy?image=ok")
+        let app = launch("States|homeServices|\(fixtureBase)/homeservices|token", open: 4, extra: ["-CameraMonitorStatusInterval", "600"]) // archive, Black, Blocked, Frozen, Healthy
+        let online = app.staticTexts.matching(NSPredicate(format: "label == 'Online' OR value == 'Online'")).firstMatch
+        let shown = online.waitForExistence(timeout: 30)
+        if !shown { screenshot(app, "Not online"); print("TEXTS " + app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "; ")) }
+        XCTAssertTrue(shown)
+        #if os(iOS)
+        waitUntil(player(app, "player.hls"), value: "playing", timeout: 45)
+        #else
+        sleep(12)
+        #endif
+        post("/_fixture/outage?seconds=60")
+        // The buffer plays on for a few seconds and a stall is confirmed after 8.
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: online)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 45), .completed, "still Online under a failed live view")
+        screenshot(app, "Failed live view")
+        post("/_fixture/outage?seconds=0")
+        XCTAssertTrue(online.waitForExistence(timeout: 90), "Online returns with live view")
+        screenshot(app, "Live view recovered")
+    }
+
     /// A real Home Services server (never fixtures): live view and its
     /// recordings list, read-only. Needs CAMERA_MONITOR_HS_URL and
     /// CAMERA_MONITOR_HS_TOKEN (delete the result bundle afterwards).
@@ -123,7 +230,7 @@ final class PlaybackUITests: XCTestCase {
         let recordings = app.buttons["detail.recordings"].firstMatch
         XCTAssertTrue(recordings.waitForExistence(timeout: 10))
         recordings.tap()
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Continuous' OR label CONTAINS 'Motion'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Continuous' OR label CONTAINS 'Motion' OR value CONTAINS 'Continuous' OR value CONTAINS 'Motion'")).firstMatch.waitForExistence(timeout: 20))
         screenshot(app, "Home Services recordings")
     }
 
@@ -156,6 +263,34 @@ final class PlaybackUITests: XCTestCase {
         sleep(5)
         screenshot(app, "After outage")
     }
+
+    #if os(iOS)
+    /// A real server's live view returns after the app was in the background
+    /// and after it was closed. `CAMERA_MONITOR_EXPECT_STATE` names the camera
+    /// state the server reports now, such as "Online" or "Black picture".
+    func testRealHomeServicesReturnsAfterBackgroundAndRelaunch() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["CAMERA_MONITOR_HS_URL"], let token = env["CAMERA_MONITOR_HS_TOKEN"] else {
+            throw XCTSkip("Set CAMERA_MONITOR_HS_URL and CAMERA_MONITOR_HS_TOKEN to test a real Home Services server.")
+        }
+        let connection = "Home Services|homeServices|\(url)|\(token)"
+        var app = launch(connection, open: 1)
+        waitUntil(player(app, "player.hls"), value: "playing", timeout: 45)
+        if let state = env["CAMERA_MONITOR_EXPECT_STATE"] {
+            XCTAssertTrue(app.staticTexts[state].firstMatch.waitForExistence(timeout: 15), "shows \(state)")
+            if state != "Online" { XCTAssertFalse(app.staticTexts["Online"].exists, "an unusable picture is not shown as online") }
+        }
+        XCUIDevice.shared.press(.home)
+        sleep(20)
+        app.activate()
+        waitUntil(player(app, "player.hls"), value: "playing", timeout: 45)
+        screenshot(app, "After background")
+        app.terminate()
+        app = launch(connection, open: 1)
+        waitUntil(player(app, "player.hls"), value: "playing", timeout: 45)
+        screenshot(app, "After relaunch")
+    }
+    #endif
 
     func testWrongRTSPPasswordIsReportedNotRetriedForever() throws {
         try requireFixtures()

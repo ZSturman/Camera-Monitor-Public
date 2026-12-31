@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var model = model
@@ -24,6 +25,9 @@ struct RootView: View {
             } else {
                 MainSplitView()
             }
+        }
+        .task(id: scenePhase == .background) {
+            if scenePhase != .background { await model.keepStatusCurrent() }
         }
         .sheet(isPresented: $model.isShowingAddConnection) {
             NavigationStack {
@@ -169,7 +173,9 @@ struct CameraRow: View {
 }
 
 struct StatusDot: View {
-    let status: CameraStatus?
+    private let status: CameraStatus?
+
+    init(status: CameraStatus?) { self.status = status?.current() }
 
     var body: some View {
         let state = status?.state ?? .unknown

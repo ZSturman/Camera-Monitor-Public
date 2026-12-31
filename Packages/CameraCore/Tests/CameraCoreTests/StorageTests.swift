@@ -22,7 +22,7 @@ final class AddressParserTests: XCTestCase {
     func testHomeServicesRequiresHTTPSExceptLoopback() throws {
         XCTAssertThrowsError(try AddressParser.parse("http://pi.local:8443", kind: .homeServices))
         XCTAssertNoThrow(try AddressParser.parse("http://127.0.0.1:8765", kind: .homeServices))
-        XCTAssertNoThrow(try AddressParser.parse("https://host.example.net", kind: .homeServices))
+        XCTAssertNoThrow(try AddressParser.parse("https://hs.example.ts.net", kind: .homeServices))
     }
 
     func testRedactedAddressNeverShowsSecrets() {
@@ -57,7 +57,7 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(try store.load().profiles, [])
         let profiles = [
             ConnectionProfile.fixture(.hls, "https://cam.local/a.m3u8", name: "A"),
-            ConnectionProfile.fixture(.homeServices, "https://host.example.net", name: "B"),
+            ConnectionProfile.fixture(.homeServices, "https://hs.example.ts.net", name: "B"),
         ]
         try store.save(profiles)
         XCTAssertEqual(try store.load().profiles, profiles)

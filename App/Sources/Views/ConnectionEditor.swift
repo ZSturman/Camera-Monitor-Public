@@ -42,7 +42,7 @@ struct ConnectionEditor: View {
         Form {
             Section("Connection type") {
                 Picker("Type", selection: $kind) {
-                    ForEach(ConnectionKind.offered) { kind in
+                    ForEach(ConnectionKind.offered + (ConnectionKind.offered.contains(kind) ? [] : [kind])) { kind in
                         Label(kind.displayName, systemImage: kind.symbol).tag(kind)
                     }
                 }

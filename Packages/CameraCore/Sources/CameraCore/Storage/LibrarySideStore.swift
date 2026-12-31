@@ -105,6 +105,12 @@ public struct WidgetSummary: Codable, Sendable, Equatable {
         public var listedAt: Date
         public var hasLiveView: Bool
 
+        /// The state to show at `now`; see `CameraStatus.current(at:)`.
+        public func currentState(at now: Date) -> CameraState? {
+            guard let state, let observedAt else { return nil }
+            return CameraStatus(state: state, observedAt: observedAt).current(at: now).state
+        }
+
         public init(id: CameraID, name: String, connectionName: String, state: CameraState?, observedAt: Date?, armed: Bool?, isFavorite: Bool, listedAt: Date, hasLiveView: Bool) {
             self.id = id
             self.name = name

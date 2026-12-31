@@ -54,14 +54,14 @@ public enum ConnectionKind: String, Codable, CaseIterable, Sendable, Identifiabl
 
     public var addressPlaceholder: String {
         switch self {
-        case .homeServices: "https://host.example.net"
+        case .homeServices: "https://home-services.example.ts.net"
         case .hls: "https://camera.local/live/index.m3u8"
         case .mjpeg: "http://192.168.1.20/video.mjpg"
         case .rtsp: "rtsp://192.168.1.20:554/stream1"
         case .onvif: "192.168.1.20 or http://192.168.1.20/onvif/device_service"
         case .go2rtc: "http://192.168.1.10:1984"
         case .frigate: "http://192.168.1.10:5000 or https://frigate.local:8971"
-        case .workspaceCamera: "https://host.example.net"
+        case .workspaceCamera: "https://pi.example.ts.net"
         case .localDevice: ""
         }
     }

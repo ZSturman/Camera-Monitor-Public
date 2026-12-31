@@ -27,7 +27,7 @@
         "state": "available"
       },
       "source_registration": {
-        "companion_repository": "sftp:backup@host.example.net:/mnt/workspace-backup/restic-repo",
+        "companion_repository": "sftp:backup@home.example.ts.net:/mnt/workspace-backup/restic-repo",
         "state": "available"
       }
     },

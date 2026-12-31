@@ -32,6 +32,8 @@ public final class CameraLibrary {
     @ObservationIgnored private let credentials: CredentialStore
     @ObservationIgnored private let makeProvider: ProviderMaker
     @ObservationIgnored private let sideStore: LibrarySideStore
+    /// Cameras whose live view is open here and not working.
+    @ObservationIgnored private var failedLiveViews: Set<CameraID> = []
 
     public init(store: ProfileStore, credentials: CredentialStore, makeProvider: @escaping ProviderMaker) {
         self.store = store
@@ -141,19 +143,41 @@ public final class CameraLibrary {
         }
     }
 
-    public func refresh(_ profileID: UUID) async {
+    /// Refreshes the connections whose server reports camera status. The
+    /// others learn it from their player, and asking them would reset it.
+    public func refreshServerStatus() async {
+        await withTaskGroup(of: Void.self) { group in
+            for profile in profiles where !profile.kind.playerReportsStatus && states[profile.id]?.isRefreshing != true {
+                group.addTask { await self.refresh(profile.id, quietly: true) }
+            }
+        }
+    }
+
+    /// - Parameter quietly: a background check, which shows no progress.
+    public func refresh(_ profileID: UUID, quietly: Bool = false) async {
         guard let provider = provider(for: profileID) else { return }
-        states[profileID, default: ConnectionState()].isRefreshing = true
+        states[profileID, default: ConnectionState()].isRefreshing = !quietly
         do {
             let cameras = try await provider.cameras()
             guard states[profileID] != nil else { return } // removed meanwhile
-            states[profileID]?.cameras = cameras.map { applyingAlerts($0) }
+            states[profileID]?.cameras = cameras.map { applyingLiveViewFailure(applyingAlerts($0)) }
             states[profileID]?.lastSuccess = Date()
             states[profileID]?.error = nil
             saveCache()
         } catch {
             guard states[profileID] != nil else { return }
-            states[profileID]?.error = (error as? ProviderError) ?? HTTPStatusMapping.map(error)
+            let failure = (error as? ProviderError) ?? HTTPStatusMapping.map(error)
+            states[profileID]?.error = failure
+            // The cached cameras stay listed, but their last status is no
+            // longer known to be true.
+            let cached = states[profileID]?.cameras ?? []
+            states[profileID]?.cameras = cached.map { camera in
+                guard let status = camera.status else { return camera }
+                var camera = camera
+                camera.status = CameraStatus(state: failure.cameraState, detail: failure.errorDescription, observedAt: Date(), armed: status.armed)
+                return camera
+            }
+            saveCache()
         }
         states[profileID]?.isRefreshing = false
     }
@@ -163,6 +187,48 @@ public final class CameraLibrary {
         guard let index = states[camera.connectionID]?.cameras.firstIndex(where: { $0.id == camera }) else { return }
         states[camera.connectionID]?.cameras[index].status = status
         saveCache()
+    }
+
+    /// Live view of a camera is not working on this device. Its status changes
+    /// at once, and a server is asked again right away instead of at the next
+    /// background check. Until live view works or is closed, a server's
+    /// "Online" is not repeated next to the error.
+    public func liveViewFailed(_ camera: CameraID, state: CameraState, detail: String? = nil) async {
+        guard let kind = profile(camera.connectionID)?.kind else { return }
+        guard !kind.playerReportsStatus else {
+            updateStatus(CameraStatus(state: state, detail: detail, observedAt: Date()), for: camera)
+            return
+        }
+        failedLiveViews.insert(camera)
+        if let current = self.camera(camera) {
+            let marked = applyingLiveViewFailure(current)
+            if marked != current, let status = marked.status { updateStatus(status, for: camera) }
+        }
+        await refresh(camera.connectionID, quietly: true)
+    }
+
+    /// Live view plays. A server that was contradicted is asked again.
+    public func liveViewPlays(_ camera: CameraID) async {
+        guard let kind = profile(camera.connectionID)?.kind else { return }
+        if kind.playerReportsStatus {
+            updateStatus(CameraStatus(state: .online, observedAt: Date()), for: camera)
+        } else {
+            await liveViewClosed(camera)
+        }
+    }
+
+    /// Nobody is watching any more, so only the server's own report counts.
+    public func liveViewClosed(_ camera: CameraID) async {
+        guard failedLiveViews.remove(camera) != nil else { return }
+        await refresh(camera.connectionID, quietly: true)
+    }
+
+    private func applyingLiveViewFailure(_ camera: CameraDescriptor) -> CameraDescriptor {
+        guard failedLiveViews.contains(camera.id), camera.status?.state == .online else { return camera }
+        var camera = camera
+        camera.status?.state = .unknown
+        camera.status?.detail = "Live view isn't working. The server last reported this camera as online."
+        return camera
     }
 
     // MARK: Organization

@@ -56,7 +56,7 @@ reconnects with backoff (3, 6, 12, 24, 30 s) and stops in the background.
 | Physical iPad Pro 12.9" 5th gen: same set | Pass |
 | Background → foreground on both devices | Resumes playing (`testBackgroundAndForegroundResumesRTSP`) |
 | Memory over 2 minutes of RTSP on device | Flat: iPhone 30 MB every sample, iPad 32 MB |
-| Real network camera over RTSP | **Not tested.** No standalone RTSP camera is on this network; the Pi's go2rtc RTSP output can't currently open the camera (held by the HLS producer) |
+| Real network camera over RTSP | **Not tested.** Only test streams were used |
 
 Screenshots: `docs/images/iphone-rtsp-h264.png`, `iphone-rtsp-h265.png`,
 `ipad-go2rtc.png`, `ipad-onvif.png`.

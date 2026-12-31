@@ -56,8 +56,11 @@ struct SummaryProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<SummaryEntry>) -> Void) {
         // The app reloads timelines when it learns something new; the
         // periodic refresh only keeps the "observed … ago" text current.
-        let entry = SummaryEntry(date: Date(), summary: SharedStore.summary())
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(15 * 60))))
+        // An entry at each camera's expiry stops an old "Online" being shown.
+        let now = Date(), summary = SharedStore.summary()
+        let expiries = (summary?.cameras ?? []).compactMap { $0.observedAt?.addingTimeInterval(CameraStatus.onlineFor + 1) }.filter { $0 > now }
+        let entries = [now] + Set(expiries).sorted()
+        completion(Timeline(entries: entries.map { SummaryEntry(date: $0, summary: summary) }, policy: .after(now.addingTimeInterval(15 * 60))))
     }
 }
 
@@ -91,7 +94,7 @@ struct CameraStatusWidgetView: View {
         if let cameras = entry.summary?.cameras, !cameras.isEmpty {
             switch family {
             case .systemSmall:
-                CameraCell(camera: cameras[0], large: true)
+                CameraCell(camera: cameras[0], large: true, now: entry.date)
                     .widgetURL(WidgetSummary.deepLink(for: cameras[0].id))
             case .systemMedium:
                 grid(Array(cameras.prefix(2)), columns: 2)
@@ -111,7 +114,7 @@ struct CameraStatusWidgetView: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
             ForEach(cameras) { camera in
                 Link(destination: WidgetSummary.deepLink(for: camera.id)) {
-                    CameraCell(camera: camera, large: family == .systemLarge)
+                    CameraCell(camera: camera, large: family == .systemLarge, now: entry.date)
                 }
             }
         }
@@ -121,6 +124,9 @@ struct CameraStatusWidgetView: View {
 struct CameraCell: View {
     let camera: WidgetSummary.Camera
     let large: Bool
+    let now: Date
+
+    private var state: CameraState? { camera.currentState(at: now) }
 
     var body: some View {
         let thumbnail = SharedStore.thumbnail(for: camera, maxPixels: large ? 500 : 300)
@@ -140,8 +146,8 @@ struct CameraCell: View {
             .aspectRatio(16 / 9, contentMode: .fit)
             .clipped()
             HStack(spacing: 4) {
-                Image(systemName: camera.state?.widgetSymbol ?? "questionmark.circle")
-                    .foregroundStyle(camera.state?.widgetColor ?? .secondary)
+                Image(systemName: state?.widgetSymbol ?? "questionmark.circle")
+                    .foregroundStyle(state?.widgetColor ?? .secondary)
                 Text(camera.name).font(.caption.bold()).lineLimit(1)
             }
             Text(statusText).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
@@ -149,8 +155,9 @@ struct CameraCell: View {
     }
 
     private var statusText: String {
-        guard let state = camera.state, let observed = camera.observedAt else { return "Status not observed" }
-        return "\(state == .online ? "Online" : state.displayName) · \(observed.formatted(.relative(presentation: .named)))"
+        guard let state, let observed = camera.observedAt else { return "Status not observed" }
+        let name = camera.state == .online && state == .unknown ? "Was online" : state.displayName
+        return "\(name) · \(observed.formatted(.relative(presentation: .named)))"
     }
 }
 
@@ -160,8 +167,8 @@ struct CameraSummaryAccessoryWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "CameraSummaryAccessory", provider: SummaryProvider()) { entry in
             let cameras = entry.summary?.cameras ?? []
-            let online = cameras.filter { $0.state == .online }.count
-            let problems = cameras.filter { [.offline, .authenticationFailed, .disconnectedHardware, .staleStream].contains($0.state) }.count
+            let online = cameras.filter { $0.currentState(at: entry.date) == .online }.count
+            let problems = cameras.filter { ![nil, .online, .unknown].contains($0.currentState(at: entry.date)) }.count
             VStack(alignment: .leading) {
                 Label("\(online)/\(cameras.count) online", systemImage: "video")
                 if problems > 0 { Text("\(problems) need attention").font(.caption) }
@@ -182,7 +189,7 @@ extension CameraState {
         switch self {
         case .online: .green
         case .unknown: .secondary
-        case .staleStream, .recorderUnavailable, .storageUnavailable: .orange
+        case .staleStream, .recorderUnavailable, .storageUnavailable, .blackImage, .obstructed, .imageUnavailable: .orange
         case .offline, .authenticationFailed, .disconnectedHardware: .red
         }
     }
@@ -197,6 +204,9 @@ extension CameraState {
         case .staleStream: "clock.badge.exclamationmark"
         case .recorderUnavailable: "record.circle"
         case .storageUnavailable: "externaldrive.badge.exclamationmark"
+        case .blackImage: "video.slash.fill"
+        case .obstructed: "hand.raised.fill"
+        case .imageUnavailable: "eye.slash"
         }
     }
 }

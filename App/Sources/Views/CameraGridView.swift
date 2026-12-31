@@ -121,6 +121,9 @@ struct CameraTile: View {
                         Text(model.library.displayName(camera)).font(.headline)
                     }
                     Text(connection?.name ?? "").font(.caption).foregroundStyle(.secondary)
+                    if let state = camera.status?.current().state, state != .online, state != .unknown {
+                        Text(state.displayName).font(.caption.weight(.semibold)).foregroundStyle(state.color)
+                    }
                 }
                 Spacer()
                 StatusDot(status: camera.status)

@@ -41,7 +41,7 @@ struct DiscoveryView: View {
                 }
                 .accessibilityIdentifier("discovery.manual")
             } footer: {
-                Text("RTSP, HLS and MJPEG URLs, ONVIF cameras, go2rtc, Frigate, Home Services and the Workspace Sync camera dashboard.")
+                Text("RTSP, HLS and MJPEG URLs, ONVIF cameras, go2rtc, Frigate and Home Services.")
             }
 
             if ConnectionKind.offered.contains(.localDevice) {
@@ -65,7 +65,7 @@ struct DiscoveryView: View {
 
             Section {
                 HStack {
-                    TextField("Host name or IP address", text: $host, prompt: Text("192.168.1.10 or host.example.net"))
+                    TextField("Host name or IP address", text: $host, prompt: Text("192.168.1.10 or pi.tailnet.ts.net"))
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -95,7 +95,7 @@ struct DiscoveryView: View {
             } header: {
                 Text("Check a host")
             } footer: {
-                Text("Looks for go2rtc, Frigate, Home Services, the Workspace Sync dashboard, RTSP and ONVIF on their usual ports. Only public status endpoints are read; no passwords are sent.")
+                Text("Looks for go2rtc, Frigate, Home Services, RTSP and ONVIF on their usual ports. Only public status endpoints are read; no passwords are sent.")
             }
 
             Section {
