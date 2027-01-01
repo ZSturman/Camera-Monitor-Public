@@ -26,7 +26,7 @@ struct DiscoveryView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Add your first camera").font(.title2.bold())
-                        Text("Find cameras below or add one by address. Direct cameras need no account or server; camera servers such as Frigate or Home Services are optional.")
+                        Text("Search your network, or enter a camera’s address. You don’t need an account.")
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
@@ -34,14 +34,9 @@ struct DiscoveryView: View {
             }
 
             Section {
-                Button {
-                    model.beginAdd()
-                } label: {
-                    Label("Add by Address…", systemImage: "plus.circle")
-                }
-                .accessibilityIdentifier("discovery.manual")
+                NavigationLink { CameraPiConnection() } label: { Label("Connect to a Raspberry Pi", systemImage: "qrcode") }
             } footer: {
-                Text("RTSP, HLS and MJPEG URLs, ONVIF cameras, go2rtc, Frigate and Home Services.")
+                Text("If you run Home Services: scan the code it shows.")
             }
 
             if ConnectionKind.offered.contains(.localDevice) {
@@ -64,46 +59,11 @@ struct DiscoveryView: View {
             }
 
             Section {
-                HStack {
-                    TextField("Host name or IP address", text: $host, prompt: Text("192.168.1.10 or pi.tailnet.ts.net"))
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                        #endif
-                        .onSubmit { Task { await probe() } }
-                        .accessibilityIdentifier("discovery.host")
-                    Button("Check") { Task { await probe() } }
-                        .disabled(host.trimmingCharacters(in: .whitespaces).isEmpty || probeState == .scanning)
-                        .accessibilityIdentifier("discovery.check")
-                }
-                if probeState == .scanning { ProgressView("Checking common camera ports…") }
-                if probeState == .done, findings.isEmpty {
-                    Text("Nothing Camera Monitor recognizes answered on that host's usual ports. You can still add it by address.").foregroundStyle(.secondary)
-                }
-                ForEach(findings) { finding in
-                    Button {
-                        model.beginAdd(ConnectionDraft(kind: finding.kind, address: finding.address.absoluteString))
-                    } label: {
-                        HStack {
-                            Label(finding.detail, systemImage: finding.kind.symbol)
-                            Spacer()
-                            if finding.needsSignIn { Image(systemName: "lock").foregroundStyle(.secondary) }
-                        }
-                    }
-                }
-            } header: {
-                Text("Check a host")
-            } footer: {
-                Text("Looks for go2rtc, Frigate, Home Services, RTSP and ONVIF on their usual ports. Only public status endpoints are read; no passwords are sent.")
-            }
-
-            Section {
                 Button {
                     Task { await scanONVIF() }
                 } label: {
                     HStack {
-                        Label("Search for ONVIF Cameras", systemImage: "dot.radiowaves.left.and.right")
+                        Label("Search This Network", systemImage: "dot.radiowaves.left.and.right")
                         if onvifState == .scanning { Spacer(); ProgressView().controlSize(.small) }
                     }
                 }
@@ -112,7 +72,7 @@ struct DiscoveryView: View {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                 }
                 if onvifState == .done, onvifDevices.isEmpty {
-                    Text("No ONVIF cameras answered on this network.").foregroundStyle(.secondary)
+                    Text("No cameras answered. Some cameras need ONVIF turned on in their own settings; you can also enter the address.").foregroundStyle(.secondary)
                 }
                 ForEach(onvifDevices) { device in
                     Button {
@@ -126,13 +86,59 @@ struct DiscoveryView: View {
                     }
                 }
             } header: {
-                Text("Local network")
+                Text("On your network")
             } footer: {
-                Text("Uses ONVIF WS-Discovery on this Wi-Fi or Ethernet network. It can't see cameras over Tailscale; use Check a Host for those.")
+                Text("Finds most network cameras (ONVIF) on the same Wi-Fi or Ethernet network. It doesn’t reach cameras over a VPN such as Tailscale.")
+            }
+
+            Section {
+                HStack {
+                    TextField("Name or IP address", text: $host, prompt: Text("192.168.1.10 or pi.tailnet.ts.net"))
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        #endif
+                        .onSubmit { Task { await probe() } }
+                        .accessibilityIdentifier("discovery.host")
+                    Button("Check") { Task { await probe() } }
+                        .disabled(host.trimmingCharacters(in: .whitespaces).isEmpty || probeState == .scanning)
+                        .accessibilityIdentifier("discovery.check")
+                }
+                if probeState == .scanning { ProgressView("Looking…") }
+                if probeState == .done, findings.isEmpty {
+                    Text("No camera was found there. Check the address, or enter the full address of the stream below.").foregroundStyle(.secondary)
+                }
+                ForEach(findings) { finding in
+                    Button {
+                        model.beginAdd(ConnectionDraft(kind: finding.kind, address: finding.address.absoluteString))
+                    } label: {
+                        HStack {
+                            Label(finding.detail, systemImage: finding.kind.symbol)
+                            Spacer()
+                            if finding.needsSignIn { Image(systemName: "lock").foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            } header: {
+                Text("Look on one device")
+            } footer: {
+                Text("Enter the name or IP address of a camera or server to see what it offers. No passwords are sent.")
+            }
+
+            Section {
+                Button {
+                    model.beginAdd()
+                } label: {
+                    Label("Enter an Address…", systemImage: "plus.circle")
+                }
+                .accessibilityIdentifier("discovery.manual")
+            } footer: {
+                Text("For a camera or server whose address you know. Works with RTSP, HLS and MJPEG streams, ONVIF cameras, go2rtc, Frigate and Home Services.")
             }
         }
         .formStyle(.grouped)
-        .navigationTitle(isFirstLaunch ? "Welcome" : "Find Cameras")
+        .navigationTitle(isFirstLaunch ? "Welcome" : "Add a Camera")
         .task { localDevices = LocalDeviceProvider.devices() }
     }
 

@@ -95,6 +95,8 @@ struct MJPEGPlayerView: View {
     let session: StreamSession
     var onStateChange: (MJPEGPlayback.State) -> Void = { _ in }
     var onStill: (Data) -> Void = { _ in }
+    var frame: LiveFrame?
+    @AppStorage("showStreamDetails") private var showStreamDetails = false
     @State private var playback = MJPEGPlayback()
 
     var body: some View {
@@ -114,10 +116,13 @@ struct MJPEGPlayerView: View {
             case let .stale(lastFrameAt):
                 PlayerMessage(symbol: "clock.badge.exclamationmark", message: ProviderError.staleStream(lastFrameAt: lastFrameAt).errorDescription!)
             case .live:
-                PlayerBadge(text: String(format: "MJPEG · %.0f fps", playback.framesPerSecond))
+                if showStreamDetails { PlayerBadge(text: String(format: "MJPEG · %.0f fps", playback.framesPerSecond)) }
             }
         }
-        .onAppear { playback.start(session) }
+        .onAppear {
+            frame?.grab = { playback.state == .live ? playback.latestJPEG : nil }
+            playback.start(session)
+        }
         .onDisappear { playback.stop() }
         .onChange(of: session) { _, newSession in playback.start(newSession) }
         .onChange(of: playback.state) { _, state in onStateChange(state) }

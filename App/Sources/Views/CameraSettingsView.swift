@@ -21,7 +21,7 @@ struct CameraSettingsView: View {
                     .accessibilityIdentifier("settings.name")
                 Toggle("Favorite", isOn: Binding(get: { preferences.isFavorite }, set: { preferences.isFavorite = $0; save() }))
                     .accessibilityIdentifier("settings.favorite")
-                Toggle("Hide from All Cameras", isOn: Binding(get: { preferences.isHidden }, set: { preferences.isHidden = $0; save() }))
+                Toggle("Hide from the camera list", isOn: Binding(get: { preferences.isHidden }, set: { preferences.isHidden = $0; save() }))
             }
 
             if camera.capabilities.settings.isSupported {
@@ -42,9 +42,16 @@ struct CameraSettingsView: View {
             } else if let reason = camera.capabilities.settings.reason {
                 Section("Camera") { Text(reason).foregroundStyle(.secondary) }
             }
+            Section("Details") {
+                if let connection = model.library.profile(camera.id.connectionID) {
+                    LabeledContent("Connection", value: "\(connection.name) (\(connection.kind.displayName))")
+                }
+                DisclosureGroup("What this camera can do") { CapabilityList(capabilities: camera.capabilities) }
+                    .accessibilityIdentifier("settings.capabilities")
+            }
         }
         .formStyle(.grouped)
-        .navigationTitle("Settings")
+        .navigationTitle("Camera Settings")
         .task {
             preferences = model.library.preferences(for: camera.id)
             await load()

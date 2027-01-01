@@ -1,6 +1,7 @@
 import CameraCore
 import SwiftUI
 
+/// One camera: the picture first, then how it is doing, then what you can do.
 struct CameraDetailView: View {
     @Environment(AppModel.self) private var model
     #if os(macOS)
@@ -10,73 +11,35 @@ struct CameraDetailView: View {
 
     @State private var armingError: String?
     @State private var isChangingArming = false
+    @State private var frame = LiveFrame()
+    @State private var restart = 0
+    @State private var picture: Picture?
+    @State private var isTakingPicture = false
+    @State private var pictureError: String?
+    @State private var isFullScreen = false
 
     var body: some View {
-        let connection = model.library.profile(camera.id.connectionID)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if camera.capabilities.liveView != nil {
-                    LivePlayerContainer(camera: camera)
-                } else {
-                    PlayerMessage(symbol: "video.slash", message: camera.capabilities.liveViewUnavailableReason ?? "Live view isn't available for this camera.")
-                        .aspectRatio(16 / 9, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+        GeometryReader { window in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    player.frame(maxHeight: max(200, window.size.height * (window.size.width > window.size.height ? 0.82 : 0.7)))
+                        .frame(maxWidth: .infinity)
+                    actions
+                    StatusSummary(status: camera.status, isDirectStream: model.library.profile(camera.id.connectionID)?.kind.playerReportsStatus == true)
+                    if camera.capabilities.arming.isSupported { armingControl }
+                    links
                 }
-
-                StatusSummary(status: camera.status, isDirectStream: connection?.kind.playerReportsStatus == true)
-
-                if camera.capabilities.arming.isSupported {
-                    armingControl
-                }
-
-                if camera.capabilities.history.isSupported {
-                    NavigationLink {
-                        RecordingsView(camera: camera)
-                    } label: {
-                        Label("Recordings", systemImage: "film.stack")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("detail.recordings")
-                }
-
-                HStack {
-                    NavigationLink {
-                        CameraSettingsView(camera: camera)
-                    } label: {
-                        Label("Settings", systemImage: "slider.horizontal.3")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .accessibilityIdentifier("detail.settings")
-                    if let connection, model.library.supportsAlerts(connection.id) || connection.options.notifications != nil {
-                        NavigationLink {
-                            AlertsView(profile: connection)
-                        } label: {
-                            Label("Alerts", systemImage: "bell")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .accessibilityIdentifier("detail.alerts")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-
-                GroupBox("What this connection provides") {
-                    CapabilityList(capabilities: camera.capabilities)
-                }
-
-                if let connection {
-                    LabeledContent("Connection", value: "\(connection.name) · \(connection.kind.displayName)")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
+                .padding()
+                .frame(maxWidth: 1100)
+                .frame(maxWidth: .infinity)
             }
-            .padding()
-            .frame(maxWidth: 1000)
-            .frame(maxWidth: .infinity)
         }
         .navigationTitle(model.library.displayName(camera))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $isFullScreen) { FullScreenCamera(camera: camera) }
+        #endif
+        .sheet(item: $picture) { PictureSheet(picture: $0) }
         .toolbar {
             ToolbarItem {
                 let preferences = model.library.preferences(for: camera.id)
@@ -90,39 +53,127 @@ struct CameraDetailView: View {
                 }
                 .accessibilityIdentifier("detail.favorite")
             }
-            #if os(macOS)
             ToolbarItem {
-                Button {
-                    openWindow(id: "camera", value: camera.id)
-                } label: {
-                    Label("Open in New Window", systemImage: "macwindow.badge.plus")
-                }
-                .disabled(camera.capabilities.liveView == nil)
+                Button("Reconnect", systemImage: "arrow.clockwise") { restart += 1 }
+                    .help("Start the live view again")
+                    .disabled(camera.capabilities.liveView == nil)
+                    .accessibilityIdentifier("player.reconnect")
             }
-            #endif
         }
     }
 
-    @ViewBuilder
+    @ViewBuilder private var player: some View {
+        if camera.capabilities.liveView == nil {
+            PlayerMessage(symbol: "video.slash", message: camera.capabilities.liveViewUnavailableReason ?? "This camera has no live view.")
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        } else if isFullScreen {
+            // One stream at a time: the full-screen view has it now.
+            Color.black.aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
+        } else {
+            LivePlayerContainer(camera: camera, frame: frame, restart: restart)
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// Side by side, or one below the other when the text is very large.
+    private var sideBySide: AnyLayout { textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12)) }
+
+    @ViewBuilder private var actions: some View {
+        if camera.capabilities.liveView != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                sideBySide {
+                    Button { takePicture() } label: {
+                        Label("Take Picture", systemImage: "camera").frame(maxWidth: .infinity)
+                    }
+                    .disabled(isTakingPicture)
+                    .accessibilityIdentifier("detail.picture")
+                    #if os(iOS)
+                    Button { isFullScreen = true } label: {
+                        Label("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right").frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("detail.fullScreen")
+                    #else
+                    Button { openWindow(id: "camera", value: camera.id) } label: {
+                        Label("Open in New Window", systemImage: "macwindow.badge.plus").frame(maxWidth: .infinity)
+                    }
+                    #endif
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(maxWidth: 560)
+                if let pictureError { Text(pictureError).font(.callout).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private var links: some View {
+        VStack(spacing: 0) {
+            if camera.capabilities.history.isSupported {
+                row("Recordings", "film.stack", id: "detail.recordings") { RecordingsView(camera: camera) }
+                Divider().padding(.leading, 52)
+            }
+            if let connection = model.library.profile(camera.id.connectionID), model.library.supportsAlerts(connection.id) || connection.options.notifications != nil {
+                row("Alerts", "bell", id: "detail.alerts") { AlertsView(profile: connection) }
+                Divider().padding(.leading, 52)
+            }
+            row("Camera Settings", "slider.horizontal.3", id: "detail.settings") { CameraSettingsView(camera: camera) }
+        }
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func row<Destination: View>(_ title: String, _ symbol: String, id: String, @ViewBuilder to destination: @escaping () -> Destination) -> some View {
+        NavigationLink(destination: destination) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).foregroundStyle(.tint).frame(minWidth: 28).accessibilityHidden(true)
+                Text(title)
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+
+    private func takePicture() {
+        isTakingPicture = true
+        pictureError = nil
+        Task {
+            defer { isTakingPicture = false }
+            if let data = await frame.picture() {
+                picture = Picture(data: data, camera: model.library.displayName(camera))
+            } else {
+                pictureError = "There is no live picture to save yet. Wait until the video plays and try again."
+            }
+        }
+    }
+
+    /// Servers describe it in their own words; the usual case gets plain ones.
+    private static func plain(_ effect: String) -> String {
+        effect.localizedCaseInsensitiveContains("notifications only") ? "Sends an alert when something moves. It keeps recording either way." : "When this is on: \(effect)."
+    }
+
     private var armingControl: some View {
-        let armed = camera.status?.armed ?? false
         VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: Binding(get: { armed }, set: { setArmed($0) })) {
-                Label(armed ? (connectionKind == .workspaceCamera ? "Out-of-house mode on" : "Armed — server records motion") : (connectionKind == .workspaceCamera ? "Out-of-house mode off" : "Disarmed"), systemImage: armed ? "shield.fill" : "shield.slash")
+            Toggle(isOn: Binding(get: { camera.status?.armed ?? false }, set: { setArmed($0) })) {
+                Label(model.library.profile(camera.id.connectionID)?.kind == .workspaceCamera ? "Away mode" : "Watch for Motion", systemImage: "figure.walk.motion")
             }
             .disabled(isChangingArming)
+            .accessibilityIdentifier("detail.arming")
             if let effect = camera.capabilities.armingEffect {
-                Text("Arming: \(effect).").font(.caption).foregroundStyle(.secondary)
+                Text(Self.plain(effect)).font(.caption).foregroundStyle(.secondary)
             }
             if let armingError {
-                Text(armingError).font(.caption).foregroundStyle(.red)
+                Label(armingError, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red)
             }
         }
-        .padding()
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .padding(12)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
     }
-
-    private var connectionKind: ConnectionKind? { model.library.profile(camera.id.connectionID)?.kind }
 
     private func setArmed(_ armed: Bool) {
         guard let provider = model.library.provider(for: camera.id.connectionID) else { return }
@@ -143,6 +194,31 @@ struct CameraDetailView: View {
     }
 }
 
+#if os(iOS)
+/// The picture alone. Tap to show or hide the close button.
+private struct FullScreenCamera: View {
+    @Environment(\.dismiss) private var dismiss
+    let camera: CameraDescriptor
+
+    var body: some View {
+        LivePlayerContainer(camera: camera, style: .fullScreen)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
+            .ignoresSafeArea()
+            .overlay(alignment: .topLeading) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.headline).foregroundStyle(.white).frame(width: 44, height: 44)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .padding()
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("fullScreen.close")
+            }
+            .statusBarHidden()
+    }
+}
+#endif
+
 struct StatusSummary: View {
     private let status: CameraStatus?
     private let isDirectStream: Bool
@@ -153,52 +229,46 @@ struct StatusSummary: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            StatusDot(status: status)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            StatusDot(status: status).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
                 if let status {
                     Text(status.state.displayName).font(.headline)
-                    if let detail = status.detail { Text(detail).font(.callout) }
-                    Text("Observed \(status.observedAt.relativeDescription)")
-                        .font(.caption).foregroundStyle(.secondary)
+                    if let help = status.state == .unknown ? status.detail ?? status.state.advice : status.state.advice { Text(help).font(.callout) }
+                    Text("Checked \(status.observedAt.relativeDescription)").font(.caption).foregroundStyle(.secondary)
                     if status.recording == true {
-                        Label("Server is recording now", systemImage: "record.circle").font(.caption).foregroundStyle(.red)
+                        Label("Recording now", systemImage: "record.circle").font(.callout).foregroundStyle(.red)
                     }
                 } else {
-                    Text(isDirectStream ? "Status comes from live playback" : "Status not reported yet").font(.headline)
-                    if isDirectStream {
-                        Text("A direct stream reports nothing while you aren't watching it.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text(isDirectStream ? "Connecting…" : "Not checked yet").font(.headline)
                 }
             }
         }
     }
 }
 
+/// Technical: what the connection offers for this camera. Shown in Camera Settings.
 struct CapabilityList: View {
     let capabilities: CameraCapabilities
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            row("Live view", capabilities.liveView.map { _ in FeatureSupport.supported } ?? .unsupported(reason: capabilities.liveViewUnavailableReason ?? "Unavailable"), detail: capabilities.liveView?.displayName)
-            row("Recording while the app is closed", capabilities.serverRecording)
-            row("Recording history", capabilities.history)
-            row("Playback of recordings", capabilities.playback)
-            row("Export", capabilities.export)
-            row("Deletion", capabilities.deletion, detail: capabilities.deletionGranularity?.displayName)
-            row("Motion events", capabilities.motionEvents)
-            row("Motion notifications", capabilities.notifications, detail: capabilities.notificationTransport.map { "via \($0) from the server" })
-            row("Arming", capabilities.arming)
-            row("Camera settings", capabilities.settings)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        row("Live view", capabilities.liveView.map { _ in FeatureSupport.supported } ?? .unsupported(reason: capabilities.liveViewUnavailableReason ?? "Unavailable"), detail: capabilities.liveView?.displayName)
+        row("Recording while the app is closed", capabilities.serverRecording)
+        row("Recording history", capabilities.history)
+        row("Playback of recordings", capabilities.playback)
+        row("Saving recordings", capabilities.export)
+        row("Deleting recordings", capabilities.deletion, detail: capabilities.deletionGranularity?.displayName)
+        row("Motion events", capabilities.motionEvents)
+        row("Motion notifications", capabilities.notifications, detail: capabilities.notificationTransport.map { "via \($0) from the server" })
+        row("Turning motion watching on and off", capabilities.arming)
+        row("Camera settings", capabilities.settings)
     }
 
     private func row(_ title: String, _ support: FeatureSupport, detail: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Image(systemName: support.isSupported ? "checkmark.circle.fill" : "minus.circle")
                 .foregroundStyle(support.isSupported ? .green : .secondary)
+                .accessibilityLabel(support.isSupported ? "Available" : "Not available")
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 if let detail, support.isSupported {

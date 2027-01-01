@@ -178,13 +178,30 @@ public enum CameraState: String, Codable, Hashable, Sendable {
         case .offline: "Offline"
         case .authenticationFailed: "Sign-in failed"
         case .disconnectedHardware: "Camera disconnected"
-        case .staleStream: "Stream stale"
-        case .recorderUnavailable: "Recorder unavailable"
-        case .storageUnavailable: "Storage unavailable"
+        case .staleStream: "Picture stopped"
+        case .recorderUnavailable: "Not recording"
+        case .storageUnavailable: "Recordings can’t be saved"
         case .blackImage: "Black picture"
         case .obstructed: "View blocked"
         case .imageUnavailable: "No usable picture"
         case .unknown: "Unknown"
+        }
+    }
+
+    /// What to do about it, in plain words. Nil when nothing is wrong.
+    public var advice: String? {
+        switch self {
+        case .online: nil
+        case .unknown: "Camera Monitor hasn’t been able to check this camera yet."
+        case .offline: "Check that the camera has power and is connected to the network. It comes back here by itself."
+        case .authenticationFailed: "The name or password is no longer accepted. Open Settings, then Connections, and enter it again."
+        case .disconnectedHardware: "The camera isn’t plugged in where it was. Check its cable."
+        case .staleStream: "The camera stopped sending new pictures. Camera Monitor keeps trying to reconnect."
+        case .recorderUnavailable: "Live view may still work, but nothing is being recorded right now."
+        case .storageUnavailable: "The drive that keeps recordings is missing or full."
+        case .blackImage: "The picture is completely black. Open the privacy shutter and check the lens."
+        case .obstructed: "Something is right in front of the camera."
+        case .imageUnavailable: "The camera is on, but its picture can’t be used. Turning it off and on may help."
         }
     }
 }
@@ -228,6 +245,10 @@ public struct CameraDescriptor: Codable, Hashable, Identifiable, Sendable {
         self.capabilities = capabilities
         self.status = status
     }
+
+    /// Recordings only, such as the events of a previous camera system:
+    /// nothing to watch and no state to report.
+    public var isArchive: Bool { capabilities.liveView == nil && capabilities.history.isSupported && !capabilities.serverRecording.isSupported }
 }
 
 /// What a player needs to show a stream. `credential` is only for the

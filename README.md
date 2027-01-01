@@ -3,15 +3,15 @@
 A free iPhone, iPad and Mac app for watching your own cameras. It connects directly to the cameras and servers you add.
 There is no account, no analytics and no cloud service in between.
 
-![A test stream on a Mac](docs/images/mac-hls-live.png)
+![Live cameras on a Mac](docs/screenshots/1.1/mac-cameras.png)
 
 <p>
-  <img src="docs/images/iphone-rtsp-h264.png" width="200" alt="RTSP test stream on iPhone">
-  <img src="docs/images/iphone-frigate-range-selected.png" width="200" alt="Selecting recordings by time">
-  <img src="docs/images/iphone-outage.png" width="200" alt="A stream that stopped is marked as stale">
+  <img src="docs/screenshots/1.1/iphone-cameras.png" width="200" alt="Live camera list on iPhone">
+  <img src="docs/screenshots/1.1/iphone-camera.png" width="200" alt="One camera, with Take Picture and Full Screen">
+  <img src="docs/screenshots/1.1/ipad-cameras.png" width="330" alt="Cameras on iPad">
 </p>
 
-The screenshots show test patterns and made-up recordings.
+The screenshots show test patterns.
 
 ## Download
 
@@ -26,10 +26,10 @@ The screenshots show test patterns and made-up recordings.
 
 ## Start in a minute
 
-No camera at hand? Choose **Add by Address…**, select **HLS stream**, and paste Apple's public test stream:
+No camera at hand? Choose **Enter an Address…**, select **HLS stream**, and paste Apple's public test stream:
 `https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8`
 
-For your own camera use **Find Cameras**, or enter the address from its manual (often `rtsp://<address>:554/…`), then
+For your own camera use **Search This Network**, or enter the address from its manual (often `rtsp://<address>:554/…`), then
 **Test Connection** and **Save**.
 
 ## What it connects to
@@ -44,6 +44,9 @@ For your own camera use **Find Cameras**, or enter the address from its manual (
 | Frigate NVR | Yes | Events, clips, export, deletion |
 | [Home Services](https://github.com/ZSturman/Home-Services-Public) (optional server) | Yes | Recordings, export, deletion, arming, picture checks |
 | Cameras attached to a Mac, or to an iPad with USB-C | Yes | Preview only |
+
+The camera list plays up to four cameras live at once; on mobile data it shows their last pictures instead (you can change this
+in Settings). Open a camera to watch it, take a picture, fill the screen or look at its recordings.
 
 **Watching is not recording.** Recordings, motion detection and alerts come from a camera, NVR or server that is always
 on. The app shows only what each connection can really do, and "Online" only while it can confirm it.

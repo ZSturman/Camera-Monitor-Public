@@ -253,6 +253,7 @@ public final class CameraLibrary {
         let order = Dictionary(uniqueKeysWithValues: profiles.enumerated().map { ($1.id, $0) })
         return allCameras.filter { preferences[$0.id]?.isHidden != true }.sorted { a, b in
             let pa = preferences[a.id] ?? CameraPreferences(), pb = preferences[b.id] ?? CameraPreferences()
+            if a.isArchive != b.isArchive { return b.isArchive }
             if pa.isFavorite != pb.isFavorite { return pa.isFavorite }
             if pa.sortIndex != pb.sortIndex { return (pa.sortIndex ?? .max) < (pb.sortIndex ?? .max) }
             if a.id.connectionID != b.id.connectionID { return (order[a.id.connectionID] ?? 0) < (order[b.id.connectionID] ?? 0) }

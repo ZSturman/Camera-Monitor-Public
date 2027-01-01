@@ -23,8 +23,8 @@ settings:
     DEVELOPMENT_TEAM: MF8J7AY2X3
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "10"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "11"
     GENERATE_INFOPLIST_FILE: true
     ENABLE_USER_SCRIPT_SANDBOXING: true
 
@@ -78,6 +78,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Camera Monitor shows live video from cameras attached to this device, such as a USB or built-in camera. Video stays on this device and isn't recorded.
+        NSPhotoLibraryAddUsageDescription: Camera Monitor saves a camera picture to your photo library when you choose Save to Photos. It can't see your other photos.
         NSLocalNetworkUsageDescription: Camera Monitor connects to cameras and camera servers on your local network, such as IP cameras or a Home Services server, so you can view them.
         # Plain HTTP is allowed only for local-network hosts (IP addresses,
         # .local and single-label names). Other hosts must use HTTPS.

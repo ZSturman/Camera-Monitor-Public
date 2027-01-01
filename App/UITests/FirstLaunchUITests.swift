@@ -68,7 +68,7 @@ final class FirstLaunchUITests: XCTestCase {
         save.tap()
 
         // Bare streams must not claim recording or alerts.
-        XCTAssertTrue(app.staticTexts["Recording while the app is closed"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["detail.settings"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Recordings"].exists)
     }
 }

@@ -15,6 +15,13 @@ struct LivePlayerContainer: View {
     let camera: CameraDescriptor
     /// When set, plays this session (e.g. a recording) instead of live view.
     var fixedSession: StreamSession?
+    var style: Style = .standard
+    /// Set by the screen around the player to take pictures.
+    var frame: LiveFrame?
+    /// Changing it starts the live view again.
+    var restart = 0
+
+    enum Style { case standard, tile, fullScreen }
 
     @State private var session: StreamSession?
     @State private var error: String?
@@ -23,50 +30,46 @@ struct LivePlayerContainer: View {
     @State private var retryTask: Task<Void, Never>?
     @State private var retryingAt: Date?
     @State private var isSuspended = false
+    /// A player that is covered by another screen must not report for its
+    /// camera: the one in front may be playing fine.
+    @State private var isVisible = true
 
     var body: some View {
         ZStack {
             Color.black
             if isSuspended {
-                PlayerMessage(symbol: "pause.circle", message: "Paused while Camera Monitor is in the background.")
+                if style != .tile { PlayerMessage(symbol: "pause.circle", message: "Paused while Camera Monitor is in the background.") }
             } else if let session {
                 player(for: session)
                     .id(attempt)
+            } else if error != nil, style == .tile {
+                Color.clear
             } else if let error {
                 VStack(spacing: 12) {
                     PlayerMessage(symbol: "video.slash", message: error)
                         .frame(maxHeight: 180)
                     if let retryingAt {
-                        Text("Retrying \(retryingAt, style: .relative)…").font(.caption).foregroundStyle(.white.opacity(0.8))
+                        Text("Trying again in \(retryingAt, style: .timer)").font(.caption).foregroundStyle(.white.opacity(0.8))
                     }
                     Button("Try Again") { reconnect(userInitiated: true) }
                         .buttonStyle(.borderedProminent)
                 }
             } else {
-                ProgressView().controlSize(.large).tint(.white)
+                ProgressView().controlSize(style == .tile ? .regular : .large).tint(.white)
             }
         }
-        .overlay(alignment: .topTrailing) {
-            if session != nil {
-                Button {
-                    reconnect(userInitiated: true)
-                } label: {
-                    Label("Reconnect", systemImage: "arrow.clockwise")
-                        .labelStyle(.iconOnly)
-                        .padding(8)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .padding(8)
-                .help("Reconnect")
-                .accessibilityIdentifier("player.reconnect")
+        .overlay(alignment: .bottom) {
+            if session != nil, let retryingAt, style != .tile {
+                Text("Trying again in \(retryingAt, style: .timer)").font(.caption)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule()).padding(8)
             }
         }
         .overlay(alignment: .topLeading) {
             if DiagnosticsBadge.isEnabled { DiagnosticsBadge().padding(8) }
         }
-        .aspectRatio(16 / 9, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .modifier(Shape(style: style))
+        .onChange(of: restart) { reconnect(userInitiated: true) }
         .task(id: TaskKey(camera: camera.id, attempt: attempt, suspended: isSuspended)) {
             guard !isSuspended else { return }
             await load()
@@ -86,10 +89,22 @@ struct LivePlayerContainer: View {
             }
             #endif
         }
+        .onAppear { isVisible = true }
         .onDisappear {
+            isVisible = false
             retryTask?.cancel()
             guard fixedSession == nil else { return }
             Task { await model.library.liveViewClosed(camera.id) }
+        }
+    }
+
+    private struct Shape: ViewModifier {
+        let style: Style
+        func body(content: Content) -> some View {
+            switch style {
+            case .standard: content.aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
+            case .tile, .fullScreen: content
+            }
         }
     }
 
@@ -110,7 +125,7 @@ struct LivePlayerContainer: View {
                 case .stalled: report(.staleStream); scheduleRetry()
                 case .loading: break
                 }
-            }, onStill: storeStill)
+            }, onStill: storeStill, frame: frame, isTile: style == .tile)
         case .mjpeg:
             MJPEGPlayerView(session: session, onStateChange: { state in
                 switch state {
@@ -119,7 +134,7 @@ struct LivePlayerContainer: View {
                 case let .failed(message): report(.unknown, detail: message); scheduleRetry()
                 case .connecting: break
                 }
-            }, onStill: storeStill)
+            }, onStill: storeStill, frame: frame)
         case .rtsp:
             RTSPPlayerView(session: session, onStateChange: { state in
                 switch state {
@@ -129,15 +144,15 @@ struct LivePlayerContainer: View {
                 case let .failed(message): report(.unknown, detail: message); scheduleRetry()
                 case .opening: break
                 }
-            }, onStill: storeStill)
+            }, onStill: storeStill, frame: frame)
         case .localDevice:
-            LocalCameraView(session: session) { state in
+            LocalCameraView(session: session, onStateChange: { state in
                 switch state {
                 case .running: playing()
                 case let .failed(message): report(.disconnectedHardware, detail: message)
                 case .starting: break
                 }
-            }
+            }, frame: frame)
         }
     }
 
@@ -152,13 +167,13 @@ struct LivePlayerContainer: View {
         retryCount = 0
         retryingAt = nil
         retryTask?.cancel()
-        guard fixedSession == nil else { return }
+        guard fixedSession == nil, isVisible else { return }
         Task { await model.library.liveViewPlays(camera.id) }
     }
 
     /// Live view only: recordings don't reconnect by themselves.
     private func scheduleRetry() {
-        guard fixedSession == nil, !isSuspended else { return }
+        guard fixedSession == nil, !isSuspended, isVisible else { return }
         retryTask?.cancel()
         let delay = min(30, 3 * pow(2, Double(min(retryCount, 4))))
         retryCount += 1
@@ -178,7 +193,7 @@ struct LivePlayerContainer: View {
     }
 
     private func report(_ state: CameraState, detail: String? = nil) {
-        guard fixedSession == nil else { return }
+        guard fixedSession == nil, isVisible else { return }
         Task { await model.library.liveViewFailed(camera.id, state: state, detail: detail) }
     }
 

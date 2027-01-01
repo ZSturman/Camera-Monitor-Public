@@ -34,6 +34,16 @@ final class RTSPPlayback {
     @ObservationIgnored private let frameClock = FrameClock()
     /// Called with a still from a keyframe, at most once per interval.
     @ObservationIgnored var onStill: (Data) -> Void = { _ in }
+    @ObservationIgnored private let keyframe = LastKeyframe()
+
+    /// The picture on screen, or the newest key picture on older systems.
+    func currentFrameJPEG() -> Data? {
+        guard state == .playing else { return nil }
+        if #available(iOS 17.4, macOS 14.4, *), let buffer = displayLayer.sampleBufferRenderer.displayedPixelBuffer() {
+            return FrameThumbnail.jpeg(from: buffer, maxPixels: .max)
+        }
+        return keyframe.sample.flatMap { FrameThumbnail.jpeg(fromKeyframe: $0, maxPixels: .max) }
+    }
 
     init() {
         displayLayer.videoGravity = .resizeAspect
@@ -48,6 +58,7 @@ final class RTSPPlayback {
         let renderer = displayLayer.sampleBufferRenderer
         let clock = frameClock
         clock.reset()
+        let keyframe = keyframe
         task = Task.detached(priority: .userInitiated) { [weak self] in
             var factory: VideoSampleFactory?
             var announcedFirstFrame = false
@@ -68,6 +79,7 @@ final class RTSPPlayback {
                         guard let sample = try factory?.sampleBuffer(for: unit) else { continue }
                         renderer.enqueue(sample)
                         clock.tick()
+                        if unit.isKeyframe { keyframe.sample = sample }
                         if unit.isKeyframe, Date().timeIntervalSince(lastStill) > FrameThumbnail.interval, let still = FrameThumbnail.jpeg(fromKeyframe: sample) {
                             lastStill = Date()
                             await self?.deliverStill(still)
@@ -137,6 +149,15 @@ final class RTSPPlayback {
     }
 }
 
+private final class LastKeyframe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: CMSampleBuffer?
+    var sample: CMSampleBuffer? {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
 /// Frame timing shared between the decode task and the main actor.
 private final class FrameClock: @unchecked Sendable {
     private let lock = NSLock()
@@ -169,6 +190,8 @@ struct RTSPPlayerView: View {
     let session: StreamSession
     var onStateChange: (RTSPPlaybackState) -> Void = { _ in }
     var onStill: (Data) -> Void = { _ in }
+    var frame: LiveFrame?
+    @AppStorage("showStreamDetails") private var showStreamDetails = false
     @State private var playback = RTSPPlayback()
 
     var body: some View {
@@ -186,11 +209,12 @@ struct RTSPPlayerView: View {
             case let .failed(message):
                 PlayerMessage(symbol: "exclamationmark.triangle", message: message)
             case .playing:
-                PlayerBadge(text: badge)
+                if showStreamDetails { PlayerBadge(text: badge) }
             }
         }
         .onAppear {
             playback.onStill = onStill
+            frame?.grab = { playback.currentFrameJPEG() }
             playback.start(session)
         }
         .onDisappear { playback.stop() }

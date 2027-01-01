@@ -137,7 +137,7 @@ struct CameraCell: View {
                     Image(decorative: thumbnail.0, scale: 1).resizable().aspectRatio(contentMode: .fill)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                     Text(thumbnail.1, style: .relative)
-                        .font(.system(size: 9)).padding(.horizontal, 4).padding(2)
+                        .font(.caption2).padding(.horizontal, 4).padding(2)
                         .background(.ultraThinMaterial, in: Capsule()).padding(3)
                 } else {
                     Image(systemName: "video").foregroundStyle(.white.opacity(0.6)).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -150,14 +150,14 @@ struct CameraCell: View {
                     .foregroundStyle(state?.widgetColor ?? .secondary)
                 Text(camera.name).font(.caption.bold()).lineLimit(1)
             }
-            Text(statusText).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+            Text(statusText).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 
     private var statusText: String {
-        guard let state, let observed = camera.observedAt else { return "Status not observed" }
+        guard let state, let observed = camera.observedAt else { return "Not checked yet" }
         let name = camera.state == .online && state == .unknown ? "Was online" : state.displayName
-        return "\(name) · \(observed.formatted(.relative(presentation: .named)))"
+        return "\(name), \(observed.formatted(.relative(presentation: .named)))"
     }
 }
 

@@ -13,9 +13,8 @@ final class AppModel {
     enum SidebarItem: Hashable {
         case allCameras
         case camera(CameraID)
+        case settings
         case connections
-        case discovery
-        case about
     }
 
     static let appGroup = "group.com.zacharysturman.cameramonitor"
@@ -30,6 +29,9 @@ final class AppModel {
     /// Prefills Add Connection from discovery.
     var addConnectionDraft: ConnectionDraft?
     private var started = false
+    private var isLoaded = false
+    /// A link that arrived before the saved cameras were read.
+    private var pendingLink: URL?
 
     init(library: CameraLibrary, storageDirectory: URL, isIsolated: Bool) {
         self.library = library
@@ -71,9 +73,13 @@ final class AppModel {
         } catch {
             loadError = "Couldn't load saved connections: \(error.localizedDescription)"
         }
+        isLoaded = true
+        let link = pendingLink
+        pendingLink = nil
+        if let link { open(link) }
         await refresh()
         if !isIsolated, let profile = UserDefaults.standard.string(forKey: "piConnection.profile.v1").flatMap(UUID.init(uuidString:)),
-           let nativeID = UserDefaults.standard.string(forKey: "piConnection.defaultCamera.v1") {
+           link == nil, let nativeID = UserDefaults.standard.string(forKey: "piConnection.defaultCamera.v1") {
             let camera = CameraID(connectionID: profile, nativeID: nativeID)
             if library.camera(camera) != nil { selection = .camera(camera) }
         }
@@ -128,8 +134,10 @@ final class AppModel {
 
     /// `cameramonitor://camera/<connection>/<id>` from widgets.
     func open(_ url: URL) {
+        guard isLoaded else { pendingLink = url; return }
         if url.scheme == "cameramonitor", url.host == "cameras" { selection = .allCameras; return }
         if url.scheme == "cameramonitor", url.host == "connections" { selection = .connections; return }
+        if url.scheme == "cameramonitor", url.host == "settings" { selection = .settings; return }
         guard let id = WidgetSummary.cameraID(fromDeepLink: url) else { return }
         selection = library.camera(id) != nil ? .camera(id) : .allCameras
     }

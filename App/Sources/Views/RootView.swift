@@ -4,6 +4,9 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    #endif
 
     var body: some View {
         @Bindable var model = model
@@ -14,16 +17,17 @@ struct RootView: View {
                     DiscoveryView(isFirstLaunch: true)
                         .toolbar {
                             ToolbarItem {
-                                NavigationLink {
-                                    ConnectionsView()
-                                } label: {
-                                    Label("Connections", systemImage: "network")
-                                }
+                                NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") }
                             }
                         }
+                        .navigationDestination(for: AppModel.SidebarItem.self) { ItemView(item: $0) }
                 }
             } else {
+                #if os(iOS)
+                if width == .compact { CompactRoot() } else { MainSplitView() }
+                #else
                 MainSplitView()
+                #endif
             }
         }
         .task(id: scenePhase == .background) {
@@ -39,22 +43,82 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) {
             if let notice = model.library.startupNotice ?? model.loadError {
-                Text(notice)
+                Label(notice, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
                     .padding(12)
-                    .background(.orange.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(.white)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                     .padding()
             }
         }
     }
 }
 
+/// What a selection or link opens.
+struct ItemView: View {
+    @Environment(AppModel.self) private var model
+    let item: AppModel.SidebarItem
+
+    var body: some View {
+        switch item {
+        case let .camera(id):
+            if let camera = model.library.camera(id), camera.isArchive {
+                RecordingsView(camera: camera).id(id)
+            } else if let camera = model.library.camera(id) {
+                CameraDetailView(camera: camera).id(id)
+            } else {
+                ContentUnavailableView("Camera Not Found", systemImage: "video.slash", description: Text("Its connection was removed, or the camera is no longer on it."))
+            }
+        case .connections: ConnectionsView()
+        case .settings: SettingsView()
+        case .allCameras: CameraGridView()
+        }
+    }
+}
+
+#if os(iOS)
+/// iPhone and narrow windows: the cameras are the first screen.
+private struct CompactRoot: View {
+    @Environment(AppModel.self) private var model
+    @State private var path: [AppModel.SidebarItem] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            CameraGridView()
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Settings", systemImage: "gearshape") { model.selection = .settings }
+                            .accessibilityIdentifier("open.settings")
+                    }
+                }
+                .navigationDestination(for: AppModel.SidebarItem.self) { ItemView(item: $0) }
+        }
+        .task {
+            // A path set before the stack exists stays blank.
+            try? await Task.sleep(for: .milliseconds(50))
+            follow(model.selection)
+        }
+        .onChange(of: model.selection) { _, selection in follow(selection) }
+        .onChange(of: path) { _, path in
+            let item = path.last ?? .allCameras
+            if item != model.selection ?? .allCameras { model.selection = item }
+        }
+    }
+
+    private func follow(_ selection: AppModel.SidebarItem?) {
+        let wanted: [AppModel.SidebarItem] = switch selection {
+        case .camera, .settings: [selection!]
+        case .connections: path == [.connections] ? path : [.settings, .connections]
+        case .allCameras, nil: []
+        }
+        if path != wanted { path = wanted }
+    }
+}
+#endif
+
 struct MainSplitView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
         NavigationSplitView {
             Sidebar()
                 .navigationTitle("Camera Monitor")
@@ -63,23 +127,10 @@ struct MainSplitView: View {
                 #endif
         } detail: {
             NavigationStack {
-                switch model.selection {
-                case let .camera(id):
-                    if let camera = model.library.camera(id) {
-                        CameraDetailView(camera: camera)
-                    } else {
-                        ContentUnavailableView("Camera unavailable", systemImage: "video.slash")
-                    }
-                case .connections:
-                    ConnectionsView()
-                case .discovery:
-                    DiscoveryView()
-                case .about:
-                    AboutView()
-                case .allCameras, nil:
-                    CameraGridView()
-                }
+                ItemView(item: model.selection ?? .allCameras)
+                    .navigationDestination(for: AppModel.SidebarItem.self) { ItemView(item: $0) }
             }
+            .id(model.selection ?? .allCameras)
         }
     }
 }
@@ -89,72 +140,34 @@ struct Sidebar: View {
 
     var body: some View {
         @Bindable var model = model
+        let cameras = model.library.orderedCameras
+        let archives = cameras.filter(\.isArchive)
+        let favorites = cameras.filter { !$0.isArchive && model.library.preferences(for: $0.id).isFavorite }
+        let others = cameras.filter { !$0.isArchive && !model.library.preferences(for: $0.id).isFavorite }
         List(selection: $model.selection) {
             Label("All Cameras", systemImage: "square.grid.2x2")
                 .tag(AppModel.SidebarItem.allCameras)
-
-            let favorites = model.library.orderedCameras.filter { model.library.preferences(for: $0.id).isFavorite }
             if !favorites.isEmpty {
-                Section("Favorites") {
-                    ForEach(favorites) { camera in
-                        CameraRow(camera: camera)
-                            .tag(AppModel.SidebarItem.camera(camera.id))
-                    }
-                }
+                Section("Favorites") { rows(favorites) }
             }
-
-            ForEach(model.library.profiles) { profile in
-                Section {
-                    let state = model.library.states[profile.id]
-                    ForEach((state?.cameras ?? []).filter { !model.library.preferences(for: $0.id).isHidden && !model.library.preferences(for: $0.id).isFavorite }) { camera in
-                        CameraRow(camera: camera)
-                            .tag(AppModel.SidebarItem.camera(camera.id))
-                    }
-                    if let error = state?.error {
-                        ConnectionErrorRow(error: error, lastSuccess: state?.lastSuccess)
-                    } else if state?.cameras.isEmpty == true, state?.isRefreshing == false, state?.lastSuccess != nil {
-                        Text("No cameras on this server yet.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } header: {
-                    HStack {
-                        Label(profile.name, systemImage: profile.kind.symbol)
-                        if model.library.states[profile.id]?.isRefreshing == true {
-                            ProgressView().controlSize(.mini)
-                        }
-                    }
-                }
+            if !others.isEmpty {
+                Section("Cameras") { rows(others) }
             }
-
+            if !archives.isEmpty {
+                Section("Older Recordings") { rows(archives) }
+            }
             Section {
-                Label("Connections", systemImage: "network")
-                    .tag(AppModel.SidebarItem.connections)
-                Label("Find Cameras", systemImage: "magnifyingglass")
-                    .tag(AppModel.SidebarItem.discovery)
-                Label("About", systemImage: "info.circle")
-                    .tag(AppModel.SidebarItem.about)
+                Label("Settings", systemImage: "gearshape")
+                    .tag(AppModel.SidebarItem.settings)
+                    .accessibilityIdentifier("open.settings")
             }
         }
         .refreshable { await model.refresh() }
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    model.beginAdd()
-                } label: {
-                    Label("Add Connection", systemImage: "plus")
-                }
-            }
-            #if os(macOS)
-            ToolbarItem {
-                Button {
-                    Task { await model.refresh() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .keyboardShortcut("r")
-            }
-            #endif
+    }
+
+    private func rows(_ cameras: [CameraDescriptor]) -> some View {
+        ForEach(cameras) { camera in
+            CameraRow(camera: camera).tag(AppModel.SidebarItem.camera(camera.id))
         }
     }
 }
@@ -165,10 +178,11 @@ struct CameraRow: View {
 
     var body: some View {
         HStack {
-            Label(model.library.displayName(camera), systemImage: "video")
+            Label(model.library.displayName(camera), systemImage: camera.isArchive ? "film.stack" : "video")
             Spacer()
-            StatusDot(status: camera.status)
+            if !camera.isArchive { StatusDot(status: camera.status) }
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -181,7 +195,7 @@ struct StatusDot: View {
         let state = status?.state ?? .unknown
         Image(systemName: state.symbol)
             .foregroundStyle(state.color)
-            .help(status.map { "\($0.state.displayName), observed \($0.observedAt.relativeDescription)" } ?? "Status not observed yet")
+            .help(status.map { "\($0.state.displayName), checked \($0.observedAt.relativeDescription)" } ?? "Not checked yet")
             .accessibilityLabel(state.displayName)
     }
 }
@@ -192,9 +206,9 @@ struct ConnectionErrorRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(error.errorDescription ?? "Couldn't refresh.", systemImage: error.cameraState.symbol)
+            Label(error.errorDescription ?? "It couldn’t be reached.", systemImage: error.cameraState.symbol)
                 .foregroundStyle(error.cameraState.color)
-            Text(lastSuccess.map { "Showing cameras from \($0.relativeDescription)" } ?? "Never loaded successfully")
+            Text(lastSuccess.map { "Last worked \($0.relativeDescription)" } ?? "Never connected")
                 .foregroundStyle(.secondary)
         }
         .font(.caption)

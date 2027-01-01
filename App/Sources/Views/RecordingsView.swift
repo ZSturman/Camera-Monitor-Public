@@ -68,6 +68,8 @@ struct RecordingsView: View {
                         .onTapGesture { isSelecting ? toggle(recording) : play(recording) }
                         .contextMenu { actions(for: recording) }
                         .swipeActions(edge: .trailing) { if !isSelecting { actions(for: recording) } }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier("recording.\(recording.id)")
                     }
                 }
@@ -78,7 +80,7 @@ struct RecordingsView: View {
             }
         }
         .overlay { if isLoading, recordings.isEmpty { ProgressView() } }
-        .navigationTitle(isSelecting ? "\(selection.count) Selected" : "Recordings")
+        .navigationTitle(isSelecting ? "\(selection.count) Selected" : camera.isArchive ? camera.name : "Recordings")
         .refreshable { await load(more: false) }
         .task { await load(more: false) }
         .toolbar {
@@ -345,7 +347,9 @@ struct RecordingRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(recording.startedAt.formatted(date: .abbreviated, time: .standard)).font(.headline)
+                // The day is the section's heading.
+                Text(recording.startedAt.formatted(date: .omitted, time: .standard)).font(.headline)
+                    .accessibilityLabel(recording.startedAt.formatted(date: .abbreviated, time: .standard))
                 HStack(spacing: 8) {
                     Text(recording.label.flatMap { $0.isEmpty ? nil : $0.capitalized } ?? recording.kind.rawValue.capitalized)
                     if let duration = recording.duration {
@@ -361,8 +365,9 @@ struct RecordingRow: View {
             if isExporting { ProgressView().controlSize(.small) }
             if recording.isActive { CapabilityChip(text: "Recording", symbol: "record.circle") }
             if recording.isProtected { CapabilityChip(text: "Protected", symbol: "lock.fill") }
-            if recording.isReadOnly { CapabilityChip(text: "Read-only", symbol: "archivebox") }
         }
+        .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
     }
 }
 
@@ -396,5 +401,15 @@ struct ExportSheet: View {
         #if os(macOS)
         .frame(minWidth: 380, minHeight: 300)
         #endif
+    }
+}
+
+/// A short fact about a recording, such as "Protected".
+private struct CapabilityChip: View {
+    let text: String
+    let symbol: String
+
+    var body: some View {
+        Label(text, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
     }
 }

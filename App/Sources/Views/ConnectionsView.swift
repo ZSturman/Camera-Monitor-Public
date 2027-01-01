@@ -7,10 +7,6 @@ struct ConnectionsView: View {
 
     var body: some View {
         List {
-            Section("Raspberry Pi") {
-                NavigationLink("Pi Connection · Scan or Paste") { CameraPiConnection() }
-            }
-            HomePageExportSettings()
             ForEach(model.library.profiles) { profile in
                 let state = model.library.states[profile.id]
                 Button {
@@ -26,7 +22,7 @@ struct ConnectionsView: View {
                             if let error = state?.error {
                                 ConnectionErrorRow(error: error, lastSuccess: state?.lastSuccess)
                             } else if let lastSuccess = state?.lastSuccess {
-                                Text("\(state?.cameras.count ?? 0) camera\(state?.cameras.count == 1 ? "" : "s") · updated \(lastSuccess.relativeDescription)")
+                                Text("\(state?.cameras.count ?? 0) camera\(state?.cameras.count == 1 ? "" : "s") · checked \(lastSuccess.relativeDescription)")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -37,26 +33,11 @@ struct ConnectionsView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if !model.library.hiddenCameras.isEmpty {
-                Section("Hidden cameras") {
-                    ForEach(model.library.hiddenCameras) { camera in
-                        HStack {
-                            Text(model.library.displayName(camera))
-                            Spacer()
-                            Button("Show") {
-                                var preferences = model.library.preferences(for: camera.id)
-                                preferences.isHidden = false
-                                model.library.setPreferences(preferences, for: camera.id)
-                            }
-                        }
-                    }
-                }
-            }
             Section {
                 Button {
                     model.beginAdd()
                 } label: {
-                    Label("Add Connection", systemImage: "plus")
+                    Label("Add by Address…", systemImage: "plus")
                 }
             } footer: {
                 Text("Each connection is independent. If one server is unavailable, cameras on other connections keep working.")

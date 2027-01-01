@@ -66,11 +66,11 @@ final class HLSPlayback {
     }
 
     /// The frame on screen now, as a small JPEG.
-    func currentFrameJPEG() -> Data? {
+    func currentFrameJPEG(maxPixels: Int = FrameThumbnail.maxPixels) -> Data? {
         guard let output = videoOutput else { return nil }
         let time = output.itemTime(forHostTime: CACurrentMediaTime())
         guard let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return nil }
-        return FrameThumbnail.jpeg(from: buffer)
+        return FrameThumbnail.jpeg(from: buffer, maxPixels: maxPixels)
     }
 
     func stop() {
@@ -155,23 +155,34 @@ struct HLSPlayerView: View {
     let session: StreamSession
     var onStateChange: (HLSPlayback.State) -> Void = { _ in }
     var onStill: (Data) -> Void = { _ in }
+    var frame: LiveFrame?
+    /// In the camera list: no controls and no sound.
+    var isTile = false
     @State private var playback = HLSPlayback()
 
     var body: some View {
         ZStack {
-            VideoPlayer(player: playback.player)
+            if isTile {
+                PlayerLayerView(player: playback.player)
+            } else {
+                VideoPlayer(player: playback.player)
+            }
             switch playback.state {
             case .loading:
                 ProgressView().controlSize(.large).tint(.white)
             case let .failed(message):
                 PlayerMessage(symbol: "exclamationmark.triangle", message: message)
             case let .stalled(since):
-                PlayerBadge(text: "Waiting for stream since \(since.formatted(date: .omitted, time: .standard))")
+                PlayerBadge(text: "No new picture since \(since.formatted(date: .omitted, time: .standard))")
             case .playing:
                 EmptyView()
             }
         }
-        .onAppear { playback.start(session) }
+        .onAppear {
+            playback.player.isMuted = isTile
+            frame?.grab = { playback.state == .playing ? playback.currentFrameJPEG(maxPixels: .max) : nil }
+            playback.start(session)
+        }
         .onDisappear { playback.stop() }
         .onChange(of: session) { _, newSession in playback.start(newSession) }
         .onChange(of: playback.state) { _, state in onStateChange(state) }
@@ -188,6 +199,37 @@ struct HLSPlayerView: View {
         .accessibilityValue(playback.state == .playing ? "playing" : "not playing")
     }
 }
+
+#if os(iOS)
+/// Video without controls.
+private struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+    func makeUIView(context: Context) -> Host {
+        let view = Host()
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspectFill
+        return view
+    }
+    func updateUIView(_ view: Host, context: Context) {}
+    final class Host: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+}
+#else
+private struct PlayerLayerView: NSViewRepresentable {
+    let player: AVPlayer
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        let layer = AVPlayerLayer(player: player)
+        layer.videoGravity = .resizeAspectFill
+        view.layer = layer
+        view.wantsLayer = true
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+#endif
 
 struct PlayerMessage: View {
     let symbol: String

@@ -195,7 +195,7 @@ final class PlaybackUITests: XCTestCase {
         try requireFixtures()
         post("/_fixture/outage?seconds=0")
         post("/_fixture/healthy?image=ok")
-        let app = launch("States|homeServices|\(fixtureBase)/homeservices|token", open: 4, extra: ["-CameraMonitorStatusInterval", "600"]) // archive, Black, Blocked, Frozen, Healthy
+        let app = launch("States|homeServices|\(fixtureBase)/homeservices|token", open: 3, extra: ["-CameraMonitorStatusInterval", "600"]) // Black, Blocked, Frozen, Healthy, Mystery, then the archive
         let online = app.staticTexts.matching(NSPredicate(format: "label == 'Online' OR value == 'Online'")).firstMatch
         let shown = online.waitForExistence(timeout: 30)
         if !shown { screenshot(app, "Not online"); print("TEXTS " + app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "; ")) }

@@ -18,7 +18,7 @@ final class LocalCameraPlayback {
     @ObservationIgnored private let queue = DispatchQueue(label: "CameraMonitor.LocalCamera")
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// "Running" means frames are arriving, not just that the session started.
-    @ObservationIgnored private let frames = FrameWatcher()
+    @ObservationIgnored fileprivate let frames = FrameWatcher()
     @ObservationIgnored private var watchdog: Task<Void, Never>?
 
     func start(deviceID: String?) {
@@ -89,18 +89,22 @@ final class LocalCameraPlayback {
 final class FrameWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var frames = 0
+    private var latest: CVPixelBuffer?
 
     var count: Int { lock.withLock { frames } }
-    func reset() { lock.withLock { frames = 0 } }
+    var picture: CVPixelBuffer? { lock.withLock { latest } }
+    func reset() { lock.withLock { frames = 0; latest = nil } }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        lock.withLock { frames += 1 }
+        let buffer = CMSampleBufferGetImageBuffer(sampleBuffer)
+        lock.withLock { frames += 1; latest = buffer }
     }
 }
 
 struct LocalCameraView: View {
     let session: StreamSession
     var onStateChange: (LocalCameraPlayback.State) -> Void = { _ in }
+    var frame: LiveFrame?
     @State private var playback = LocalCameraPlayback()
 
     var body: some View {
@@ -110,10 +114,13 @@ struct LocalCameraView: View {
             switch playback.state {
             case .starting: ProgressView().controlSize(.large).tint(.white)
             case let .failed(message): PlayerMessage(symbol: "exclamationmark.triangle", message: message)
-            case .running: PlayerBadge(text: "On this device · not recorded")
+            case .running: EmptyView()
             }
         }
-        .onAppear { playback.start(deviceID: session.deviceID) }
+        .onAppear {
+            frame?.grab = { playback.state == .running ? playback.frames.picture.flatMap { FrameThumbnail.jpeg(from: $0, maxPixels: .max) } : nil }
+            playback.start(deviceID: session.deviceID)
+        }
         .onDisappear { playback.stop() }
         .onChange(of: playback.state) { _, state in onStateChange(state) }
         .accessibilityElement(children: .contain)
